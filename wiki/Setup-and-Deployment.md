@@ -27,3 +27,24 @@ A deployment is incomplete if `/api/tts/health` returns the reader HTML.
    Add `--require-ai` if AI is expected to be enabled. This checks routing and
    key presence, not a billable provider call. Check the reader in a fresh
    browser and verify any enabled OAuth or AI feature with an authorized test.
+
+### Cloudflare branch routing preview (no provider access)
+
+The preview-specific Wrangler configuration bundles the Express routes and
+serves the reader assets, with the API handled before the SPA fallback. It
+intentionally takes no Gemini secret even if one is added to Preview settings.
+Its health endpoint should return JSON with `ok: false`, and generation
+endpoints should decline requests without making provider calls. This is not
+a full provider deployment or a production cutover.
+
+```sh
+npm run build
+npx --yes wrangler@4.170.0 dev --local --config wrangler.preview.jsonc
+node scripts/check-production.mjs http://127.0.0.1:8787 --expect-keyless
+```
+
+Run the same smoke check against the deployment URL after a branch Preview
+build. The Node integration test supplies a fixture to verify audio transport;
+it does not validate the provider or playback of generated speech. Real audio
+testing belongs on the protected Docker/Node staging origin with its own
+server-side provider key and quotas.

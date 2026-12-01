@@ -29,3 +29,17 @@ assert.equal(missing.status, 404);
 assert.match(missing.headers.get('content-type') ?? '', /application\/json/);
 await missing.json();
 console.log('Reader HTML, built assets and JSON API routing passed. AI key configured:', status.ok);
+
+if (process.argv.includes('--expect-keyless')) {
+  assert.equal(status.ok, false, 'Public routing preview must not have a synthesis key');
+  const tts = await fetch(new URL('/api/tts', base), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: base.origin },
+    body: JSON.stringify({ text: 'مرحبا' }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  assert.equal(tts.status, 503, 'Keyless preview must decline generation');
+  assert.match(tts.headers.get('content-type') ?? '', /application\/json/);
+  assert.match((await tts.json()).error, /not configured/);
+  console.log('TTS correctly disabled on the public routing preview.');
+}
