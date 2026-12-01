@@ -55,7 +55,7 @@ type HubTab = 'favorites' | 'saved' | 'collections' | 'rules';
 
 const FAVORITE_TYPE_PILLS: { id: 'all' | FavoriteItemType; label: string }[] = [
   { id: 'all', label: 'All' },
-  { id: 'verse', label: 'Verses' },
+  { id: 'verse', label: 'Ayahs' },
   { id: 'dua', label: 'Duas & Kalimas' },
   { id: 'hadith', label: 'Hadiths' },
   { id: 'salah', label: 'Salah' },
@@ -63,8 +63,8 @@ const FAVORITE_TYPE_PILLS: { id: 'all' | FavoriteItemType; label: string }[] = [
 
 const FAVORITE_TYPE_BADGE: Record<FavoriteItemType, { label: string; className: string }> = {
   verse: {
-    label: 'Qur’an Verse',
-    className: 'bg-[#064E3B]/10 text-[#064E3B] dark:bg-emerald-400/15 dark:text-emerald-200',
+    label: 'Qur’an Ayah',
+    className: 'text-[#064E3B] dark:text-emerald-300',
   },
   dua: {
     label: 'Dua / Kalima',
@@ -156,7 +156,7 @@ export const BookmarksView: React.FC<BookmarksViewProps> = ({
   const handleCreateColSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newColName.trim() || !onCreateCollection) return;
-    onCreateCollection(newColName.trim(), newColDesc.trim() || 'Curated verses & reflection list');
+    onCreateCollection(newColName.trim(), newColDesc.trim() || 'Curated Ayahs & reflection list');
     setNewColName('');
     setNewColDesc('');
     setShowNewCollectionForm(false);
@@ -199,7 +199,7 @@ export const BookmarksView: React.FC<BookmarksViewProps> = ({
             Search &amp; Bookmarks Hub
           </h1>
           <p className="text-sm text-[#404944] dark:text-emerald-200/80">
-            Search saved verses, organize thematic playlists, edit contemplation notes, and pin core Tajweed rules.
+            Search saved Ayahs, organize thematic playlists, edit contemplation notes, and pin core Tajweed rules.
           </p>
         </div>
 
@@ -230,7 +230,7 @@ export const BookmarksView: React.FC<BookmarksViewProps> = ({
               Session Recitation
             </p>
             <p className="text-lg font-bold tabular-nums text-[#022C22] dark:text-[#E6FFF4]">
-              {versesRecitedCount} / {dailyGoal} verses
+              {versesRecitedCount} / {dailyGoal} Ayahs
             </p>
             <div className="flex items-center gap-1.5">
               {[10, 20, 30].map((g) => (
@@ -295,7 +295,7 @@ export const BookmarksView: React.FC<BookmarksViewProps> = ({
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search saved verses, surah names, or your personal contemplation notes..."
+            placeholder="Search saved Ayahs, surah names, or your personal contemplation notes..."
             aria-label="Search bookmarks and notes"
             className="w-full min-h-[46px] pl-11 pr-4 rounded-2xl border border-[#064E3B]/14 dark:border-emerald-300/18 bg-white dark:bg-[#0A2921] text-sm text-[#022C22] dark:text-[#E6FFF4] placeholder:text-[#707974] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
           />
@@ -405,7 +405,7 @@ export const BookmarksView: React.FC<BookmarksViewProps> = ({
                   : 'No Favorites Saved Yet'}
               </h2>
               <p className="text-sm text-[#404944] dark:text-emerald-200/80 max-w-md mx-auto">
-                Tap the heart icon on any Qur&apos;an verse, Dua or specific variation, Hadith, or Salah recitation to build your personal quick-access favorites list.
+                Tap the heart icon on any Qur&apos;an Ayah, Dua or specific variation, Hadith, or Salah recitation to build your personal quick-access favorites list.
               </p>
             </div>
           ) : (
@@ -419,13 +419,13 @@ export const BookmarksView: React.FC<BookmarksViewProps> = ({
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[#064E3B]/8 dark:border-emerald-300/10">
                       <div className="space-y-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                          <span className={`px-2 py-0.5 rounded-full font-bold ${badge.className}`}>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+                          <span className={`font-bold ${badge.className}`}>
                             {badge.label}
                           </span>
                           {fav.duaVariantLabel && (
-                            <span className="px-2 py-0.5 rounded-full bg-[#064E3B]/8 text-[#0F766E] dark:bg-emerald-400/12 dark:text-emerald-200 font-semibold">
-                              {fav.duaVariantLabel}
+                            <span className="text-[#0F766E] dark:text-emerald-200 font-semibold">
+                              · {fav.duaVariantLabel}
                             </span>
                           )}
                           {fav.reference && (
@@ -605,8 +605,8 @@ export const BookmarksView: React.FC<BookmarksViewProps> = ({
                     <span className="text-sm font-bold text-[#022C22] dark:text-[#E6FFF4] truncate">
                       {col.name}
                     </span>
-                    <span className="px-2 py-0.5 rounded-full bg-[#064E3B]/8 dark:bg-emerald-400/12 text-[11px] font-bold text-[#0F766E] dark:text-emerald-300 tabular-nums shrink-0">
-                      {count} verses
+                    <span className="text-[11px] font-bold text-[#0F766E] dark:text-emerald-300 tabular-nums shrink-0">
+                      {count} {count === 1 ? 'Ayah' : 'Ayahs'}
                     </span>
                   </div>
                   <p className="text-xs text-[#404944] dark:text-emerald-200/80 line-clamp-2">
@@ -681,7 +681,7 @@ export const BookmarksView: React.FC<BookmarksViewProps> = ({
                 <span className="font-semibold text-[#022C22] dark:text-[#E6FFF4] tabular-nums">
                   {selectedExportKeys.size > 0
                     ? `${selectedExportKeys.size} of ${filteredBookmarks.length} selected for PDF`
-                    : `${filteredBookmarks.length} ${filteredBookmarks.length === 1 ? 'verse' : 'verses'} ready`}
+                    : `${filteredBookmarks.length} ${filteredBookmarks.length === 1 ? 'Ayah' : 'Ayahs'} ready`}
                 </span>
                 <span aria-hidden="true">·</span>
                 <button
@@ -734,7 +734,7 @@ export const BookmarksView: React.FC<BookmarksViewProps> = ({
             <div className="rounded-2xl border border-[#064E3B]/10 dark:border-emerald-300/15 bg-white dark:bg-[#0A2921] p-12 text-center space-y-3 ayah-card-resting">
               <RubElHizbBadge className="w-12 h-12 mx-auto" active />
               <h2 className="text-lg font-bold text-[#022C22] dark:text-[#E6FFF4]">
-                {searchQuery.trim() ? `No matches for "${searchQuery}"` : 'No Saved Verses Yet'}
+                {searchQuery.trim() ? `No matches for "${searchQuery}"` : 'No Saved Ayahs Yet'}
               </h2>
               <p className="text-sm text-[#404944] dark:text-emerald-200/80 max-w-md mx-auto">
                 Tap the bookmark icon on any Ayah card or save a personal reflection inside the Lexicon panel to build your study journal.

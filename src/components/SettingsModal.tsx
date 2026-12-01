@@ -32,6 +32,7 @@ import {
 import { JUZ_BOUNDARIES, RECITERS } from '../data/quranData';
 import { formatAyahByRiwayah } from '../data/qiraatData';
 import { QARI_VOICE_PROFILES } from '../utils/useSmoothReadingPlayback';
+import { getJuzMeta } from '../utils/surahSearch';
 import {
   RecitationHistoryEntry,
   computeRecitationInsights,
@@ -843,7 +844,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               >
                 {JUZ_BOUNDARIES.map((j) => (
                   <option key={j.juzNumber} value={j.juzNumber}>
-                    Juz {j.juzNumber} · {j.startSurah}:{j.startAyah} – {j.endSurah}:{j.endAyah}
+                    Juz {j.juzNumber} · {getJuzMeta(j.juzNumber).nameSimple} ({j.startSurah}:{j.startAyah} – {j.endSurah}:{j.endAyah})
                   </option>
                 ))}
               </select>
@@ -856,7 +857,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   }}
                   className="min-h-[38px] px-4 rounded-xl bg-[#064E3B] text-[#FEF3C7] dark:bg-emerald-500 dark:text-[#022C22] text-xs font-semibold hover:opacity-95 shrink-0"
                 >
-                  Play Juz {settings.activeJuzNumber ?? 1} Now
+                  Play Juz {settings.activeJuzNumber ?? 1} ({getJuzMeta(settings.activeJuzNumber ?? 1).nameSimple}) Now
                 </button>
               )}
             </div>
@@ -868,7 +869,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {
                 key: 'readingMode' as const,
                 title: 'Continuous Reading Mode',
-                desc: 'Center-scroll verses and advance automatically across Surahs',
+                desc: 'Center-scroll Ayahs and advance automatically across Surahs',
               },
               {
                 key: 'autoplayQueue' as const,

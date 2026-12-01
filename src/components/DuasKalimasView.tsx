@@ -1668,8 +1668,8 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
                     ) : (
                       <>
                         {multiInfo && (
-                          <span className="inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#064E3B]/10 text-[#064E3B] dark:bg-emerald-400/20 dark:text-emerald-200 shrink-0">
-                            Verse {activeVerseIndex + 1}/{multiInfo.totalVerses}
+                          <span className="inline-flex items-center text-[11px] font-bold uppercase tracking-wider text-[#064E3B] dark:text-emerald-200 tabular-nums shrink-0">
+                            Ayah {activeVerseIndex + 1}/{multiInfo.totalVerses}
                           </span>
                         )}
                         <div

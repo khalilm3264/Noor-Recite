@@ -11,12 +11,25 @@ import {
   Calendar,
   Heart,
   CornerDownLeft,
+  BookOpen,
 } from 'lucide-react';
-import { AppScreen, BookmarkItem, HifzWeakWord, SurahDirectoryEntry } from '../types/quran';
+import {
+  AppScreen,
+  BookmarkItem,
+  HifzWeakWord,
+  Surah,
+  SurahDirectoryEntry,
+  TranslationLanguage,
+} from '../types/quran';
 import { RecitationHistoryEntry } from '../utils/recitationHistory';
 import {
+  JUZ_DIRECTORY,
   filterSurahDirectory,
+  formatJuzLabel,
+  getJuzMeta,
+  parseJuzQuery,
   parseQuranJumpQuery,
+  searchAyahsInSurahs,
   surahTouchesJuz,
 } from '../utils/surahSearch';
 import { RubElHizbBadge } from './RubElHizbIcon';
@@ -29,6 +42,8 @@ interface SurahIndexViewProps {
   bookmarks?: BookmarkItem[];
   weakWords?: HifzWeakWord[];
   recitationHistory?: RecitationHistoryEntry[];
+  cachedSurahs?: Surah[];
+  translationLanguage?: TranslationLanguage;
   onOpenSurah: (entry: SurahDirectoryEntry, ayahNumber?: number) => void;
   onBackToReader?: () => void;
   onNavigateHub?: (screen: AppScreen) => void;
@@ -44,6 +59,8 @@ export const SurahIndexView: React.FC<SurahIndexViewProps> = ({
   bookmarks = [],
   weakWords = [],
   recitationHistory = [],
+  cachedSurahs = [],
+  translationLanguage = 'en',
   onOpenSurah,
   onBackToReader,
   onNavigateHub,
@@ -71,6 +88,24 @@ export const SurahIndexView: React.FC<SurahIndexViewProps> = ({
   const parsedJump = useMemo(
     () => (query.trim() ? parseQuranJumpQuery(query, directory) : null),
     [directory, query]
+  );
+
+  const queryJuz = useMemo(
+    () => (query.trim() ? parseJuzQuery(query) : null),
+    [query]
+  );
+
+  const activeJuzMeta = useMemo(() => {
+    const effectiveJuz = selectedJuz > 0 ? selectedJuz : queryJuz;
+    return effectiveJuz ? getJuzMeta(effectiveJuz) : null;
+  }, [queryJuz, selectedJuz]);
+
+  const ayahHits = useMemo(
+    () =>
+      query.trim() && cachedSurahs.length > 0
+        ? searchAyahsInSurahs(cachedSurahs, query, translationLanguage, 8)
+        : [],
+    [cachedSurahs, query, translationLanguage]
   );
 
   const filtered = useMemo(() => {
@@ -158,7 +193,7 @@ export const SurahIndexView: React.FC<SurahIndexViewProps> = ({
           </span>
         </div>
         <p className="text-sm text-[#404944] dark:text-emerald-200/80 max-w-2xl">
-          Browse all 114 chapters of the Noble Qur&apos;an across 30 Juz with synchronized word-by-word recitation, transliteration, and verse contemplation.
+          Browse all 114 chapters of the Noble Qur&apos;an across all 30 named Juz with synchronized word-by-word recitation, transliteration, and Ayah contemplation.
         </p>
       </div>
 
@@ -177,11 +212,14 @@ export const SurahIndexView: React.FC<SurahIndexViewProps> = ({
                     onOpenSurah(parsedJump.surah, parsedJump.ayah);
                   } else if (filtered.length > 0) {
                     onOpenSurah(filtered[0], 1);
+                  } else if (ayahHits.length > 0) {
+                    const hitEntry = directory.find((d) => d.id === ayahHits[0].surahId);
+                    if (hitEntry) onOpenSurah(hitEntry, ayahHits[0].ayahNumber);
                   }
                 }
               }}
-              placeholder="Search Surah (Yasin, Kahf, 1–114), meaning, Juz 30, or jump (2:255)..."
-              aria-label="Search Surahs"
+              placeholder="Search Surah (Yaseen, Kahf, 1–114), Juz (‘Amma, Tabarak, 30), Ayah (2:255, Kursi), or phrase..."
+              aria-label="Search Surahs, Juz, or Ayahs"
               className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-[#064E3B]/12 dark:border-emerald-300/18 bg-white dark:bg-[#0A2921] text-sm text-[#022C22] dark:text-[#E6FFF4] placeholder:text-[#707974] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
             />
           </div>
@@ -193,9 +231,9 @@ export const SurahIndexView: React.FC<SurahIndexViewProps> = ({
             className="min-h-[44px] px-3 rounded-xl border border-[#064E3B]/12 dark:border-emerald-300/18 bg-white dark:bg-[#0A2921] text-xs sm:text-sm font-semibold text-[#022C22] dark:text-[#E6FFF4] focus:outline-none focus:ring-2 focus:ring-[#D97706] cursor-pointer"
           >
             <option value={0}>All 30 Juz</option>
-            {Array.from({ length: 30 }, (_, i) => i + 1).map((juzNum) => (
-              <option key={juzNum} value={juzNum}>
-                Juz {juzNum}
+            {JUZ_DIRECTORY.map((juz) => (
+              <option key={juz.id} value={juz.id}>
+                Juz {juz.id} · {juz.nameSimple} ({juz.nameArabic})
               </option>
             ))}
           </select>
@@ -210,12 +248,40 @@ export const SurahIndexView: React.FC<SurahIndexViewProps> = ({
             <span className="text-xs sm:text-sm font-bold text-[#904D00] dark:text-amber-200">
               Jump directly to {parsedJump.surah.id}. {parsedJump.surah.nameSimple} · Ayah{' '}
               {parsedJump.ayah}
+              {parsedJump.label ? ` (${parsedJump.label})` : ''}
             </span>
             <span className="inline-flex items-center gap-1 text-xs font-bold text-[#904D00] dark:text-amber-200 shrink-0">
               <CornerDownLeft className="w-3.5 h-3.5" />
               <span>Open</span>
             </span>
           </button>
+        )}
+
+        {activeJuzMeta && (
+          <div className="rounded-xl border border-[#064E3B]/15 dark:border-emerald-300/20 bg-[#064E3B]/[0.05] dark:bg-emerald-400/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-xs sm:text-sm font-bold text-[#064E3B] dark:text-emerald-200">
+                Juz {activeJuzMeta.id} · {activeJuzMeta.nameSimple}{' '}
+                <span dir="rtl" className="font-quran-amiri text-base font-normal ml-1">
+                  ({activeJuzMeta.nameArabic})
+                </span>
+              </p>
+              <p className="text-[11px] text-[#404944] dark:text-emerald-200/75">
+                Begins at Surah {activeJuzMeta.startSurahId}, Ayah {activeJuzMeta.startAyah} · {filtered.length} Surah{filtered.length === 1 ? '' : 's'} shown
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const startEntry = directory.find((d) => d.id === activeJuzMeta.startSurahId);
+                if (startEntry) onOpenSurah(startEntry, activeJuzMeta.startAyah);
+              }}
+              className="min-h-[34px] px-3 rounded-lg bg-[#064E3B] hover:bg-[#003527] text-[#FEF3C7] dark:bg-emerald-500 dark:text-[#022C22] text-xs font-bold inline-flex items-center gap-1.5"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Read from {activeJuzMeta.startSurahId}:{activeJuzMeta.startAyah}</span>
+            </button>
+          </div>
         )}
 
         <div
@@ -264,8 +330,42 @@ export const SurahIndexView: React.FC<SurahIndexViewProps> = ({
         </div>
       )}
 
+      {/* Ayah text hits across cached Surahs when searching phrases */}
+      {ayahHits.length > 0 && (
+        <section className="space-y-2.5">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-[#0F766E] dark:text-emerald-300">
+            Matching Ayahs ({ayahHits.length})
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {ayahHits.map((hit) => {
+              const entry = directory.find((d) => d.id === hit.surahId);
+              return (
+                <button
+                  key={hit.verseKey}
+                  type="button"
+                  onClick={() => entry && onOpenSurah(entry, hit.ayahNumber)}
+                  className="text-left rounded-2xl border border-[#064E3B]/12 dark:border-emerald-300/18 bg-white dark:bg-[#0A2921] p-4 space-y-1.5 hover:border-[#D97706] transition-colors"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#064E3B] dark:text-emerald-200 tabular-nums">
+                      {hit.surahName} · Ayah {hit.verseKey}
+                    </span>
+                    <span className="text-[11px] text-[#404944] dark:text-emerald-200/75">
+                      {formatJuzLabel(hit.juz)}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#022C22]/85 dark:text-[#D0FAEA]/85 line-clamp-2">
+                    {hit.snippet}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Surah Grid */}
-      {filtered.length === 0 ? (
+      {filtered.length === 0 && ayahHits.length === 0 ? (
         <div className="rounded-2xl border border-[#064E3B]/10 dark:border-emerald-300/15 bg-white dark:bg-[#0A2921] p-10 text-center space-y-2">
           <p className="text-base font-semibold text-[#022C22] dark:text-[#E6FFF4]">
             {query.trim()
@@ -278,15 +378,15 @@ export const SurahIndexView: React.FC<SurahIndexViewProps> = ({
           </p>
           <p className="text-sm text-[#404944] dark:text-emerald-200/75">
             {query.trim()
-              ? 'Try searching by Surah number (1–114) or clear your filter.'
+              ? 'Try searching by Surah number (1–114), Juz name (e.g. ‘Amma), or Ayah reference (e.g. 2:255).'
               : filter === 'recent'
               ? 'Play any Surah in the Reader to see your recent recitation history here.'
               : filter === 'saved'
-              ? 'Bookmark verses or flag words in the Hifz Quiz to review them here.'
+              ? 'Bookmark Ayahs or flag words in the Hifz Quiz to review them here.'
               : 'Select All Surahs to browse all 114 chapters.'}
           </p>
         </div>
-      ) : (
+      ) : filtered.length > 0 ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {filtered.map((entry) => {
             const isCurrent = entry.id === activeSurahId;
@@ -330,8 +430,8 @@ export const SurahIndexView: React.FC<SurahIndexViewProps> = ({
                     <p className="text-xs text-[#404944] dark:text-emerald-200/80 truncate">
                       {entry.nameMeaning}
                     </p>
-                    <p className="text-[11px] font-medium text-[#0F766E] dark:text-emerald-300/80 tabular-nums">
-                      Juz {entry.juz} · {entry.revelationPlace} · {entry.totalAyahs} Verses
+                    <p className="text-[11px] font-medium text-[#0F766E] dark:text-emerald-300/80 tabular-nums truncate">
+                      {formatJuzLabel(entry.juz)} · {entry.revelationPlace} · {entry.totalAyahs} Ayahs
                     </p>
                   </div>
                 </div>
@@ -353,7 +453,7 @@ export const SurahIndexView: React.FC<SurahIndexViewProps> = ({
             );
           })}
         </div>
-      )}
+      ) : null}
     </div>
   );
 };

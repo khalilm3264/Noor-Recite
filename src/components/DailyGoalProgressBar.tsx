@@ -44,16 +44,16 @@ export const DailyGoalProgressBar: React.FC<DailyGoalProgressBarProps> = ({
   const dayUnit = streakDays === 1 ? 'day' : 'days';
 
   const encouragement = goalReached
-    ? `Goal complete · ${versesRecitedCount} verses recited today`
+    ? `Goal complete · ${versesRecitedCount} Ayahs recited today`
     : versesRecitedCount === 0
-    ? `Recite ${safeGoal} verses to complete today's goal`
+    ? `Recite ${safeGoal} Ayahs to complete today's goal`
     : remaining === 1
-    ? '1 verse away from your daily goal'
+    ? '1 Ayah away from your daily goal'
     : clampedPct >= 75
-    ? `Almost there · ${remaining} verses left`
+    ? `Almost there · ${remaining} Ayahs left`
     : clampedPct >= 50
-    ? `Halfway there · ${remaining} verses remaining`
-    : `${remaining} verses to go today`;
+    ? `Halfway there · ${remaining} Ayahs remaining`
+    : `${remaining} Ayahs to go today`;
 
   return (
     <section
@@ -87,7 +87,7 @@ export const DailyGoalProgressBar: React.FC<DailyGoalProgressBarProps> = ({
                 Daily Recitation Goal
               </h2>
               <span className="text-xs font-bold tabular-nums text-[#0F766E] dark:text-amber-300">
-                {versesRecitedCount} / {safeGoal} verses ({clampedPct}%)
+                {versesRecitedCount} / {safeGoal} Ayahs ({clampedPct}%)
               </span>
 
               {/* Consecutive-Day Streak Indicator */}
@@ -100,12 +100,12 @@ export const DailyGoalProgressBar: React.FC<DailyGoalProgressBarProps> = ({
                     ? `Reach today's goal to extend your ${streakDays}-${dayUnit} streak`
                     : 'Reach your daily goal to start a streak'
                 }
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums transition-colors ${
+                className={`inline-flex items-center gap-1 text-[11px] font-semibold tabular-nums transition-colors ${
                   completedToday
-                    ? 'bg-[#D97706]/15 text-[#B45309] border border-[#D97706]/30 dark:bg-amber-400/20 dark:text-amber-200 dark:border-amber-400/35'
+                    ? 'text-[#B45309] dark:text-amber-200'
                     : streakDays > 0
-                    ? 'bg-[#0F766E]/10 text-[#0F766E] border border-[#0F766E]/20 dark:bg-teal-400/15 dark:text-teal-200 dark:border-teal-400/25'
-                    : 'bg-[#064E3B]/[0.06] text-[#404944] border border-transparent dark:bg-emerald-400/10 dark:text-emerald-200/75'
+                    ? 'text-[#0F766E] dark:text-teal-200'
+                    : 'text-[#404944] dark:text-emerald-200/75'
                 }`}
               >
                 <Flame
@@ -132,7 +132,7 @@ export const DailyGoalProgressBar: React.FC<DailyGoalProgressBarProps> = ({
         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           <div
             role="group"
-            aria-label="Set daily verse goal"
+            aria-label="Set daily Ayah goal"
             className="inline-flex items-center gap-0.5 rounded-full bg-[#064E3B]/[0.06] dark:bg-emerald-400/10 p-0.5"
           >
             {GOAL_PRESETS.map((preset) => {
@@ -143,7 +143,7 @@ export const DailyGoalProgressBar: React.FC<DailyGoalProgressBarProps> = ({
                   type="button"
                   onClick={() => onChangeDailyGoal(preset)}
                   aria-pressed={selected}
-                  title={`Set daily goal to ${preset} verses`}
+                  title={`Set daily goal to ${preset} Ayahs`}
                   className={`min-h-[26px] px-2.5 rounded-full text-[11px] font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D97706] ${
                     selected
                       ? 'bg-[#064E3B] text-[#FEF3C7] dark:bg-emerald-500 dark:text-[#022C22]'
@@ -160,7 +160,7 @@ export const DailyGoalProgressBar: React.FC<DailyGoalProgressBarProps> = ({
             <button
               type="button"
               onClick={onMarkVerseRead}
-              title="Log 1 verse read silently"
+              title="Log 1 Ayah read silently"
               className="min-h-[28px] px-2.5 rounded-full border border-[#064E3B]/15 dark:border-emerald-300/20 bg-white/80 dark:bg-[#041D17]/70 hover:bg-[#064E3B] hover:text-[#FEF3C7] dark:hover:bg-emerald-500 dark:hover:text-[#022C22] text-[11px] font-semibold text-[#064E3B] dark:text-emerald-200 inline-flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D97706]"
             >
               {goalReached ? (
@@ -168,7 +168,7 @@ export const DailyGoalProgressBar: React.FC<DailyGoalProgressBarProps> = ({
               ) : (
                 <Plus className="w-3 h-3" />
               )}
-              <span>Log Verse</span>
+              <span>Log Ayah</span>
             </button>
           )}
 
@@ -190,7 +190,7 @@ export const DailyGoalProgressBar: React.FC<DailyGoalProgressBarProps> = ({
       <div className="mt-3 space-y-1.5">
         <div
           role="progressbar"
-          aria-label="Daily verse recitation progress"
+          aria-label="Daily Ayah recitation progress"
           aria-valuemin={0}
           aria-valuemax={safeGoal}
           aria-valuenow={Math.min(versesRecitedCount, safeGoal)}

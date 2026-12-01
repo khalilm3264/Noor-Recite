@@ -213,7 +213,7 @@ export const QiraatExplorerView: React.FC<QiraatExplorerViewProps> = ({
                   {/* Comparative Verse Display */}
                   <div className="rounded-xl bg-[#F5FFFA] dark:bg-[#041D17] border border-[#064E3B]/10 dark:border-emerald-300/15 p-4 text-center space-y-1">
                     <p className="text-[11px] font-semibold text-[#0F766E] dark:text-emerald-300">
-                      Verse {selectedFarsh.verseKey} · {selectedFarsh.surahName}
+                      Ayah {selectedFarsh.verseKey} · {selectedFarsh.surahName}
                     </p>
                     <p dir="rtl" className="font-quran-amiri text-2xl sm:text-3xl leading-[1.9] text-[#003527] dark:text-amber-100">
                       {rid === 'hafs'

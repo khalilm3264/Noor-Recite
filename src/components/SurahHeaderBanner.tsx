@@ -20,6 +20,7 @@ import {
   isRtlTranslationLang,
   resolveEffectiveSyncedWordIndex,
 } from '../utils/translationConfig';
+import { formatJuzLabel } from '../utils/surahSearch';
 
 interface SurahHeaderBannerProps {
   surah: Surah;
@@ -343,9 +344,9 @@ export const SurahHeaderBanner: React.FC<SurahHeaderBannerProps> = ({
           <span aria-hidden="true">·</span>
           <span>{surah.revelationPlace}</span>
           <span aria-hidden="true">·</span>
-          <span className="tabular-nums">{surah.totalAyahs} Verses</span>
+          <span className="tabular-nums">{surah.totalAyahs} Ayahs</span>
           <span aria-hidden="true">·</span>
-          <span className="tabular-nums">Juz {surah.juz}</span>
+          <span className="tabular-nums">{formatJuzLabel(surah.juz)}</span>
           {onOpenQiraatExplorer && (
             <button
               type="button"
@@ -394,7 +395,7 @@ export const SurahHeaderBanner: React.FC<SurahHeaderBannerProps> = ({
           )}
           {surah.id === 1 && (
             <p className="text-xs text-[#404944] dark:text-emerald-200/80 max-w-lg">
-              In Surah Al-Fatiha, Bismillahi-r-Rahmani-r-Rahim is recited as Verse 1:1 immediately following Al-Isti&apos;adhah.
+              In Surah Al-Fatiha, Bismillahi-r-Rahmani-r-Rahim is recited as Ayah 1:1 immediately following Al-Isti&apos;adhah.
             </p>
           )}
         </div>
@@ -423,7 +424,7 @@ export const SurahHeaderBanner: React.FC<SurahHeaderBannerProps> = ({
               type="button"
               onClick={onToggleReadingMode}
               aria-pressed={settings.readingMode !== false}
-              title="Auto-scrolls verses and continues into the next Surah in the background"
+              title="Auto-scrolls Ayahs and continues into the next Surah in the background"
               className={`min-h-[44px] px-4 py-2.5 rounded-full text-xs font-semibold tracking-wide flex items-center gap-2 border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D97706] ${
                 settings.readingMode !== false
                   ? 'border-[#D97706]/50 bg-[#D97706]/12 text-[#904D00] dark:border-amber-400/50 dark:bg-amber-400/15 dark:text-amber-200'

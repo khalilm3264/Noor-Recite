@@ -86,6 +86,7 @@ import { FloatingPlayerDeck } from './components/FloatingPlayerDeck';
 import { LexiconDrawer } from './components/LexiconDrawer';
 import {
   AYAHS_PER_PAGE,
+  formatJuzLabel,
   getAyahPageForNumber,
   getAyahPageSlice,
 } from './utils/surahSearch';
@@ -146,7 +147,7 @@ const DEFAULT_BOOKMARK_COLLECTIONS: BookmarkCollection[] = [
   {
     id: 'col-heart',
     name: 'Heart & Steadfastness',
-    description: 'Verses of solace, inner calm, and reliance upon Allah',
+    description: 'Ayahs of solace, inner calm, and reliance upon Allah',
     createdAt: 'Preset',
   },
   {
@@ -3048,7 +3049,7 @@ export default function App() {
       id: getVerseFavoriteId(ayah.verseKey),
       type: 'verse',
       title: `${activeSurah.nameSimple} · Ayah ${ayah.number}`,
-      subtitle: `${activeSurah.nameArabic} · Juz ${ayah.juz}`,
+      subtitle: `${activeSurah.nameArabic} · ${formatJuzLabel(ayah.juz)}`,
       arabic: ayah.arabic,
       transliteration: ayah.transliteration,
       translation: localized.text,
@@ -3648,6 +3649,8 @@ export default function App() {
                 activeAyahNumber={activeAyah.number}
                 totalAyahs={activeSurah.totalAyahs}
                 loadingSurahId={loadingSurahId}
+                cachedSurahs={cachedSurahsList}
+                translationLanguage={activeTranslationLang}
                 onSelectSurah={handleOpenSurahFromDirectory}
                 onSelectAyah={(ayahNum) => {
                   setAyahPage(
@@ -3745,8 +3748,8 @@ export default function App() {
                     <div className="rounded-2xl border border-[#064E3B]/12 dark:border-emerald-300/15 bg-white/95 dark:bg-[#0A2921]/95 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-bold text-[#022C22] dark:text-[#E6FFF4] tabular-nums">
                         {showAllAyahs
-                          ? `Showing all ${activeSurah.ayahs.length} verses`
-                          : `Verses ${ayahPagination.startAyah}–${ayahPagination.endAyah} of ${activeSurah.ayahs.length}`}
+                          ? `Showing all ${activeSurah.ayahs.length} Ayahs`
+                          : `Ayahs ${ayahPagination.startAyah}–${ayahPagination.endAyah} of ${activeSurah.ayahs.length}`}
                       </span>
 
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -3768,7 +3771,7 @@ export default function App() {
                             </button>
 
                             <select
-                              aria-label="Select verse range"
+                              aria-label="Select Ayah range"
                               value={ayahPagination.safePageIndex}
                               onChange={(e) => {
                                 setAyahPage(Number(e.target.value));
@@ -3789,7 +3792,7 @@ export default function App() {
                                   );
                                   return (
                                     <option key={idx} value={idx}>
-                                      Verses {from}–{to}
+                                      Ayahs {from}–{to}
                                     </option>
                                   );
                                 }
@@ -3978,6 +3981,8 @@ export default function App() {
             bookmarks={bookmarks}
             weakWords={weakWords}
             recitationHistory={recitationHistory}
+            cachedSurahs={cachedSurahsList}
+            translationLanguage={activeTranslationLang}
             onOpenSurah={handleOpenSurahFromDirectory}
             onBackToReader={() => {
               setActiveScreen('reader');

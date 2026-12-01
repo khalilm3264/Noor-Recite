@@ -354,7 +354,7 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
                       : 'text-[#404944] hover:text-[#022C22] dark:text-emerald-200/80'
                   }`}
                 >
-                  Bookmarked Verses ({bookmarks.length})
+                  Bookmarked Ayahs ({bookmarks.length})
                 </button>
               </div>
             </div>
@@ -368,7 +368,7 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
                       Surah {surah.id}: {surah.nameSimple}
                     </p>
                     <p className="text-xs text-[#404944] dark:text-emerald-200/75">
-                      {surah.nameMeaning} · {surah.revelationPlace} · {surah.ayahs.length} Verses
+                      {surah.nameMeaning} · {surah.revelationPlace} · {surah.ayahs.length} Ayahs
                     </p>
                   </div>
                   {isRangeModified && (
@@ -476,7 +476,7 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
 
                 {visibleBookmarks.length === 0 ? (
                   <p className="py-6 text-center text-xs text-[#404944] dark:text-emerald-200/75">
-                    No bookmarked verses found in this view. Tap the bookmark icon on any Ayah while reading to save verses here.
+                    No bookmarked Ayahs found in this view. Tap the bookmark icon on any Ayah while reading to save Ayahs here.
                   </p>
                 ) : (
                   <div className="max-h-48 overflow-y-auto divide-y divide-[#064E3B]/8 dark:divide-emerald-300/10 pr-1">
@@ -704,7 +704,7 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
               </span>
               <span className="tabular-nums">
                 {prepared.entries.length}{' '}
-                {prepared.entries.length === 1 ? 'verse' : 'verses'} ·{' '}
+                {prepared.entries.length === 1 ? 'Ayah' : 'Ayahs'} ·{' '}
                 {options.pageFormat === 'a4' ? 'A4' : 'Letter'}
               </span>
             </div>
@@ -714,7 +714,7 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
                 <div className="text-center space-y-2 max-w-xs">
                   <FileText className="w-8 h-8 mx-auto text-[#0F766E]/50 dark:text-emerald-300/50" />
                   <p className="text-xs font-medium text-[#404944] dark:text-emerald-200/75">
-                    Select at least one verse on the left to preview and export your styled PDF document.
+                    Select at least one Ayah on the left to preview and export your styled PDF document.
                   </p>
                 </div>
               ) : isPreviewLoading && !previewDataUrl ? (
@@ -765,8 +765,8 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
             ) : (
               <p className="text-[#404944] dark:text-emerald-200/75 truncate">
                 {options.scope === 'surah'
-                  ? `Ready to export ${prepared.entries.length} verses from Surah ${surah.nameSimple}`
-                  : `Ready to export ${prepared.entries.length} bookmarked verses`}
+                  ? `Ready to export ${prepared.entries.length} Ayahs from Surah ${surah.nameSimple}`
+                  : `Ready to export ${prepared.entries.length} bookmarked Ayahs`}
               </p>
             )}
           </div>

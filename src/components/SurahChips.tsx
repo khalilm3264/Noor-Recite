@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   Compass,
@@ -8,11 +9,14 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { SurahDirectoryEntry } from '../types/quran';
+import { Surah, SurahDirectoryEntry, TranslationLanguage } from '../types/quran';
 import {
   filterSurahDirectory,
+  formatJuzLabel,
+  getJuzMeta,
   parseJuzQuery,
   parseQuranJumpQuery,
+  searchAyahsInSurahs,
 } from '../utils/surahSearch';
 
 interface SurahChipsProps {
@@ -21,6 +25,8 @@ interface SurahChipsProps {
   activeAyahNumber?: number;
   totalAyahs?: number;
   loadingSurahId: number | null;
+  cachedSurahs?: Surah[];
+  translationLanguage?: TranslationLanguage;
   onSelectSurah: (entry: SurahDirectoryEntry, ayahNumber?: number) => void;
   onSelectAyah?: (ayahNumber: number) => void;
   onOpenAllSurahs?: () => void;
@@ -34,6 +40,8 @@ export const SurahChips: React.FC<SurahChipsProps> = ({
   activeAyahNumber = 1,
   totalAyahs,
   loadingSurahId,
+  cachedSurahs = [],
+  translationLanguage = 'en',
   onSelectSurah,
   onSelectAyah,
   onOpenAllSurahs,
@@ -67,9 +75,22 @@ export const SurahChips: React.FC<SurahChipsProps> = ({
     [isSearching, trimmedQuery]
   );
 
+  const matchedJuzMeta = useMemo(
+    () => (matchedJuz !== null ? getJuzMeta(matchedJuz) : null),
+    [matchedJuz]
+  );
+
   const searchResults = useMemo(
     () => (isSearching ? filterSurahDirectory(directory, trimmedQuery) : []),
     [directory, isSearching, trimmedQuery]
+  );
+
+  const ayahHits = useMemo(
+    () =>
+      isSearching && cachedSurahs.length > 0
+        ? searchAyahsInSurahs(cachedSurahs, trimmedQuery, translationLanguage, 8)
+        : [],
+    [cachedSurahs, isSearching, translationLanguage, trimmedQuery]
   );
 
   const quickEntries = useMemo(() => {
@@ -81,6 +102,13 @@ export const SurahChips: React.FC<SurahChipsProps> = ({
   const handleSelectEntry = (entry: SurahDirectoryEntry, ayahNum = 1) => {
     setQuery('');
     onSelectSurah(entry, ayahNum);
+  };
+
+  const handleSelectSurahId = (surahId: number, ayahNum = 1) => {
+    const entry = directory.find((e) => e.id === surahId);
+    if (entry) {
+      handleSelectEntry(entry, ayahNum);
+    }
   };
 
   const handleStepSurah = (delta: -1 | 1) => {
@@ -105,6 +133,8 @@ export const SurahChips: React.FC<SurahChipsProps> = ({
         handleSelectEntry(parsedJump.surah, parsedJump.ayah);
       } else if (searchResults.length > 0) {
         handleSelectEntry(searchResults[0], 1);
+      } else if (ayahHits.length > 0) {
+        handleSelectSurahId(ayahHits[0].surahId, ayahHits[0].ayahNumber);
       }
     }
   };
@@ -139,8 +169,8 @@ export const SurahChips: React.FC<SurahChipsProps> = ({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleSearchKeyDown}
-            placeholder="Search Surah (Yasin, Kahf, 36, Juz 30) or jump to verse (2:255)..."
-            aria-label="Search Surah or jump to verse"
+            placeholder="Search Surah (Yaseen, Kahf, 36), Juz (‘Amma, 30), Ayah (2:255, Kursi), or phrase..."
+            aria-label="Search Surah, Juz, or jump to Ayah"
             className="w-full min-h-[42px] pl-9 pr-9 rounded-xl border border-[#064E3B]/15 dark:border-emerald-300/20 bg-[#FBFBFA] dark:bg-[#041D17] text-sm text-[#022C22] dark:text-[#E6FFF4] placeholder:text-[#707974] dark:placeholder:text-emerald-200/45 focus:outline-none focus:ring-2 focus:ring-[#D97706]"
           />
           {isSearching && (
@@ -150,7 +180,7 @@ export const SurahChips: React.FC<SurahChipsProps> = ({
                 setQuery('');
                 searchInputRef.current?.focus();
               }}
-              aria-label="Clear Surah search"
+              aria-label="Clear Qur'an search"
               className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg flex items-center justify-center text-[#404944] hover:text-[#022C22] hover:bg-[#064E3B]/8 dark:text-emerald-200/80 dark:hover:text-white"
             >
               <X className="w-4 h-4" />
@@ -258,7 +288,7 @@ export const SurahChips: React.FC<SurahChipsProps> = ({
 
       {/* Live Search Results Panel (vertical grid — zero horizontal scrolling!) */}
       {isSearching ? (
-        <div className="pt-2 border-t border-[#064E3B]/10 dark:border-emerald-300/12 space-y-2">
+        <div className="pt-2 border-t border-[#064E3B]/10 dark:border-emerald-300/12 space-y-2.5">
           {parsedJump && (
             <button
               type="button"
@@ -269,9 +299,10 @@ export const SurahChips: React.FC<SurahChipsProps> = ({
                 <p className="text-xs sm:text-sm font-bold text-[#904D00] dark:text-amber-200 truncate">
                   Jump directly to {parsedJump.surah.id}. {parsedJump.surah.nameSimple} · Ayah{' '}
                   {parsedJump.ayah}
+                  {parsedJump.label ? ` (${parsedJump.label})` : ''}
                 </p>
                 <p className="text-[11px] text-[#404944] dark:text-emerald-200/80">
-                  {parsedJump.surah.nameMeaning} · {parsedJump.surah.totalAyahs} verses
+                  {parsedJump.surah.nameMeaning} · {parsedJump.surah.totalAyahs} Ayahs
                 </p>
               </div>
               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#904D00] dark:text-amber-200 shrink-0">
@@ -281,73 +312,141 @@ export const SurahChips: React.FC<SurahChipsProps> = ({
             </button>
           )}
 
+          {matchedJuzMeta && (
+            <button
+              type="button"
+              onClick={() =>
+                handleSelectSurahId(matchedJuzMeta.startSurahId, matchedJuzMeta.startAyah)
+              }
+              className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#064E3B]/[0.07] hover:bg-[#064E3B]/12 dark:bg-emerald-400/12 dark:hover:bg-emerald-400/18 border border-[#064E3B]/20 dark:border-emerald-300/25 text-left flex items-center justify-between gap-3 transition-colors"
+            >
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-bold text-[#064E3B] dark:text-emerald-200 truncate">
+                  Juz {matchedJuzMeta.id} · {matchedJuzMeta.nameSimple}{' '}
+                  <span dir="rtl" className="font-quran-amiri text-base font-normal ml-1">
+                    ({matchedJuzMeta.nameArabic})
+                  </span>
+                </p>
+                <p className="text-[11px] text-[#404944] dark:text-emerald-200/75">
+                  Starts at Surah {matchedJuzMeta.startSurahId}, Ayah {matchedJuzMeta.startAyah} ·{' '}
+                  {searchResults.length} Surah{searchResults.length === 1 ? '' : 's'}
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#064E3B] dark:text-emerald-200 shrink-0">
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Open Start</span>
+              </span>
+            </button>
+          )}
+
           <div className="flex items-center justify-between text-[11px] font-semibold text-[#404944] dark:text-emerald-200/75 px-0.5">
             <span>
-              {matchedJuz !== null
-                ? `Juz ${matchedJuz} · ${searchResults.length} Surah${searchResults.length === 1 ? '' : 's'}`
-                : `${searchResults.length} matching Surah${searchResults.length === 1 ? '' : 's'}`}
+              {matchedJuzMeta
+                ? `Juz ${matchedJuzMeta.id} (${matchedJuzMeta.nameSimple}) · ${searchResults.length} Surah${searchResults.length === 1 ? '' : 's'}`
+                : `${searchResults.length} matching Surah${searchResults.length === 1 ? '' : 's'}${
+                    ayahHits.length > 0 ? ` · ${ayahHits.length} Ayah text match${ayahHits.length === 1 ? '' : 'es'}` : ''
+                  }`}
             </span>
-            {searchResults.length > 0 && (
+            {(searchResults.length > 0 || ayahHits.length > 0) && (
               <span className="hidden sm:inline text-[#0F766E] dark:text-emerald-300">
                 Press Enter to open top match
               </span>
             )}
           </div>
 
-          {searchResults.length === 0 ? (
+          {searchResults.length === 0 && ayahHits.length === 0 ? (
             <p className="text-xs text-[#404944] dark:text-emerald-200/75 py-2 px-1">
-              No Surah matched &ldquo;{trimmedQuery}&rdquo;. Try a name (e.g. Yasin, Kahf), number (1–114), Juz (e.g. Juz 30), or verse (e.g. 2:255).
+              No Surah or Ayah matched &ldquo;{trimmedQuery}&rdquo;. Try a Surah name (e.g. Yaseen, Kahf), number (1–114), Juz (e.g. Juz 30, &lsquo;Amma), or Ayah (e.g. 2:255, Kursi).
             </p>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-[320px] overflow-y-auto pr-0.5">
-              {searchResults.map((entry) => {
-                const isSelected = entry.id === activeSurahId;
-                const isLoading = entry.id === loadingSurahId;
-                return (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    disabled={isLoading}
-                    onClick={() => handleSelectEntry(entry, parsedJump?.surah.id === entry.id ? parsedJump.ayah : 1)}
-                    className={`min-h-[48px] px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2.5 transition-colors ${
-                      isSelected
-                        ? 'bg-[#064E3B] text-white border-[#064E3B] dark:bg-emerald-500 dark:text-[#022C22] dark:border-emerald-500'
-                        : 'bg-[#FBFBFA] hover:bg-[#E6FFF4]/60 text-[#022C22] border-[#064E3B]/12 dark:bg-[#041D17] dark:text-[#E6FFF4] dark:border-emerald-300/15 dark:hover:border-emerald-300/35'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold truncate">
-                        {entry.id}. {entry.nameSimple}
-                      </p>
-                      <p
-                        className={`text-[11px] truncate ${
+            <>
+              {searchResults.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-[280px] overflow-y-auto pr-0.5">
+                  {searchResults.map((entry) => {
+                    const isSelected = entry.id === activeSurahId;
+                    const isLoading = entry.id === loadingSurahId;
+                    return (
+                      <button
+                        key={entry.id}
+                        type="button"
+                        disabled={isLoading}
+                        onClick={() =>
+                          handleSelectEntry(
+                            entry,
+                            parsedJump?.surah.id === entry.id ? parsedJump.ayah : 1
+                          )
+                        }
+                        className={`min-h-[48px] px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2.5 transition-colors ${
                           isSelected
-                            ? 'text-white/80 dark:text-[#022C22]/80'
-                            : 'text-[#404944] dark:text-emerald-200/75'
+                            ? 'bg-[#064E3B] text-white border-[#064E3B] dark:bg-emerald-500 dark:text-[#022C22] dark:border-emerald-500'
+                            : 'bg-[#FBFBFA] hover:bg-[#E6FFF4]/60 text-[#022C22] border-[#064E3B]/12 dark:bg-[#041D17] dark:text-[#E6FFF4] dark:border-emerald-300/15 dark:hover:border-emerald-300/35'
                         }`}
                       >
-                        {entry.nameMeaning} · Juz {entry.juz} · {entry.totalAyahs} verses
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span
-                        dir="rtl"
-                        className={`font-quran-amiri text-base leading-none ${
-                          isSelected
-                            ? 'text-[#FFDCC3] dark:text-[#022C22]'
-                            : 'text-[#0F766E] dark:text-emerald-300'
-                        }`}
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold truncate">
+                            {entry.id}. {entry.nameSimple}
+                          </p>
+                          <p
+                            className={`text-[11px] truncate ${
+                              isSelected
+                                ? 'text-white/80 dark:text-[#022C22]/80'
+                                : 'text-[#404944] dark:text-emerald-200/75'
+                            }`}
+                          >
+                            {entry.nameMeaning} · {formatJuzLabel(entry.juz)} · {entry.totalAyahs} Ayahs
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span
+                            dir="rtl"
+                            className={`font-quran-amiri text-base leading-none ${
+                              isSelected
+                                ? 'text-[#FFDCC3] dark:text-[#022C22]'
+                                : 'text-[#0F766E] dark:text-emerald-300'
+                            }`}
+                          >
+                            {entry.nameArabic}
+                          </span>
+                          {isLoading && (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D97706]" />
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {ayahHits.length > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  <p className="text-[11px] font-bold text-[#0F766E] dark:text-emerald-300 px-0.5">
+                    Matching Ayahs ({ayahHits.length})
+                  </p>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-[220px] overflow-y-auto pr-0.5">
+                    {ayahHits.map((hit) => (
+                      <button
+                        key={hit.verseKey}
+                        type="button"
+                        onClick={() => handleSelectSurahId(hit.surahId, hit.ayahNumber)}
+                        className="px-3 py-2 rounded-xl border border-[#064E3B]/12 dark:border-emerald-300/18 bg-[#FBFBFA] hover:bg-[#E6FFF4]/60 dark:bg-[#041D17] dark:hover:border-emerald-300/35 text-left space-y-1 transition-colors"
                       >
-                        {entry.nameArabic}
-                      </span>
-                      {isLoading && (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D97706]" />
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-[#064E3B] dark:text-emerald-200 tabular-nums">
+                            {hit.surahName} · Ayah {hit.verseKey}
+                          </span>
+                          <span className="text-[10.5px] text-[#404944] dark:text-emerald-200/70">
+                            {formatJuzLabel(hit.juz)}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#022C22]/85 dark:text-[#D0FAEA]/85 line-clamp-2">
+                          {hit.snippet}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </div>
       ) : (

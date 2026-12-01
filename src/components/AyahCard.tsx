@@ -16,6 +16,7 @@ import {
 } from '../utils/translationConfig';
 import { joinTranslationTokens, tokenizeTranslationForAlignment } from '../data/quranData';
 import { RubElHizbBadge } from './RubElHizbIcon';
+import { formatJuzLabel } from '../utils/surahSearch';
 
 interface AyahCardProps {
   ayah: Ayah;
@@ -229,7 +230,7 @@ export const AyahCard: React.FC<AyahCardProps> = React.memo(({
               {ayah.verseKey}
             </span>
             <span aria-hidden="true">·</span>
-            <span className="tabular-nums">Juz {ayah.juz}</span>
+            <span className="tabular-nums">{formatJuzLabel(ayah.juz)}</span>
             <span aria-hidden="true">·</span>
             <span className="tabular-nums">{Math.round(ayah.durationSec)}s</span>
           </div>
@@ -240,7 +241,7 @@ export const AyahCard: React.FC<AyahCardProps> = React.memo(({
             type="button"
             onClick={() => onInspectAyah(ayah)}
             title="Study Tajweed & Lexicon"
-            aria-label={`Study Tajweed and Lexicon for verse ${ayah.verseKey}`}
+            aria-label={`Study Tajweed and Lexicon for Ayah ${ayah.verseKey}`}
             className="min-h-[40px] px-2.5 rounded-lg text-xs font-medium text-[#0F766E] hover:bg-[#064E3B]/6 dark:text-emerald-300 dark:hover:bg-emerald-400/10 transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D97706]"
           >
             <BookOpenText className="w-4 h-4" />
@@ -250,7 +251,7 @@ export const AyahCard: React.FC<AyahCardProps> = React.memo(({
           <button
             type="button"
             onClick={() => void handleCopyAyah()}
-            aria-label={copied ? `Copied verse ${ayah.verseKey}` : `Copy verse ${ayah.verseKey} to clipboard`}
+            aria-label={copied ? `Copied Ayah ${ayah.verseKey}` : `Copy Ayah ${ayah.verseKey} to clipboard`}
             title={copied ? 'Copied!' : 'Copy Arabic & translation'}
             className={`min-h-[40px] px-2.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D97706] ${
               copied
@@ -276,8 +277,8 @@ export const AyahCard: React.FC<AyahCardProps> = React.memo(({
               type="button"
               onClick={() => onToggleFavorite(ayah)}
               aria-pressed={isFavorited}
-              aria-label={isFavorited ? `Remove verse ${ayah.verseKey} from favorites` : `Favorite verse ${ayah.verseKey}`}
-              title={isFavorited ? 'Favorited' : 'Favorite Verse'}
+              aria-label={isFavorited ? `Remove Ayah ${ayah.verseKey} from favorites` : `Favorite Ayah ${ayah.verseKey}`}
+              title={isFavorited ? 'Favorited' : 'Favorite Ayah'}
               className={`min-h-[40px] min-w-[40px] rounded-lg flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D97706] ${
                 isFavorited
                   ? 'text-rose-600 bg-rose-500/10 dark:text-rose-400 dark:bg-rose-400/15'
@@ -292,7 +293,7 @@ export const AyahCard: React.FC<AyahCardProps> = React.memo(({
             type="button"
             onClick={() => onToggleBookmark(ayah)}
             aria-label={isBookmarked ? `Remove bookmark for ${ayah.verseKey}` : `Bookmark ${ayah.verseKey}`}
-            title={isBookmarked ? 'Bookmarked' : 'Bookmark Verse'}
+            title={isBookmarked ? 'Bookmarked' : 'Bookmark Ayah'}
             className={`min-h-[40px] min-w-[40px] rounded-lg flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D97706] ${
               isBookmarked
                 ? 'text-[#D97706] bg-[#D97706]/10 dark:text-amber-400 dark:bg-amber-400/15'
@@ -305,8 +306,8 @@ export const AyahCard: React.FC<AyahCardProps> = React.memo(({
           <button
             type="button"
             onClick={() => onPlayAyah(ayah.number)}
-            aria-label={isActive && isPlaying ? `Pause verse ${ayah.verseKey}` : `Recite verse ${ayah.verseKey}`}
-            title={isActive && isPlaying ? 'Pause' : 'Recite Verse'}
+            aria-label={isActive && isPlaying ? `Pause Ayah ${ayah.verseKey}` : `Recite Ayah ${ayah.verseKey}`}
+            title={isActive && isPlaying ? 'Pause' : 'Recite Ayah'}
             className={`min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D97706] ${
               isActive && isPlaying
                 ? 'bg-[#D97706] text-white shadow-sm dark:bg-amber-400 dark:text-[#022C22]'

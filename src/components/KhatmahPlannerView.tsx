@@ -26,6 +26,7 @@ import {
   unlockAudioElement,
 } from '../utils/aiTts';
 import { FiligreeDivider, RubElHizbBadge } from './RubElHizbIcon';
+import { formatJuzLabel } from '../utils/surahSearch';
 
 interface KhatmahPlannerViewProps {
   plan: KhatmahPlanState;
@@ -406,7 +407,7 @@ export const KhatmahPlannerView: React.FC<KhatmahPlannerViewProps> = ({
           <div className="space-y-3">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-amber-300 text-xs font-bold">
               <Award className="w-3.5 h-3.5" />
-              <span>Day {plan.currentDay} of {plan.targetDays} · Juz&apos; {plan.juzNumber}</span>
+              <span>Day {plan.currentDay} of {plan.targetDays} · {formatJuzLabel(plan.juzNumber)}</span>
             </div>
             <h2 className="text-xl sm:text-2xl font-bold tracking-tight">
               {pagesPerDayTarget} Pages / Day · {pagesRemaining} Pages Remaining

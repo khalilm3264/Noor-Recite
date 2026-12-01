@@ -539,15 +539,17 @@ export const LexiconDrawerContent: React.FC<
 
                 {tajweedBadge && tajweedSpec && (
                   <div className="pt-2 border-t border-[#064E3B]/8 dark:border-emerald-300/12 space-y-1.5">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-semibold ${tajweedBadge.badgeBg} ${tajweedBadge.badgeText}`}
+                        className={`inline-flex items-center gap-1.5 text-xs font-bold ${tajweedBadge.badgeText}`}
                       >
-                        <span className={`w-1.5 h-1.5 rounded-full ${tajweedBadge.dotColor}`} />
-                        {tajweedSpec.name} ({tajweedSpec.arabicName})
+                        <span className={`w-2 h-2 rounded-xs ${tajweedBadge.dotColor}`} aria-hidden="true" />
+                        <span>
+                          Tajweed: {tajweedSpec.name} ({tajweedSpec.arabicName})
+                        </span>
                       </span>
                       <span className="text-xs text-[#404944] dark:text-emerald-200/75">
-                        {tajweedSpec.harakatCount}
+                        · {tajweedSpec.harakatCount}
                       </span>
                     </div>
                     <p className="text-xs leading-relaxed text-[#022C22]/85 dark:text-[#D0FAEA]/85">
@@ -586,7 +588,7 @@ export const LexiconDrawerContent: React.FC<
                           const prev = ayah.words[activeWordIdx - 1];
                           if (prev) onSelectWord(prev);
                         }}
-                        aria-label="Previous word in verse"
+                        aria-label="Previous word in Ayah"
                         className="min-h-[32px] px-2 rounded-lg border border-[#064E3B]/15 dark:border-emerald-300/20 text-xs font-semibold text-[#064E3B] dark:text-emerald-200 disabled:opacity-40 hover:bg-[#064E3B]/6 inline-flex items-center gap-1"
                       >
                         <ChevronLeft className="w-3.5 h-3.5" />
@@ -602,7 +604,7 @@ export const LexiconDrawerContent: React.FC<
                           const next = ayah.words[activeWordIdx + 1];
                           if (next) onSelectWord(next);
                         }}
-                        aria-label="Next word in verse"
+                        aria-label="Next word in Ayah"
                         className="min-h-[32px] px-2 rounded-lg border border-[#064E3B]/15 dark:border-emerald-300/20 text-xs font-semibold text-[#064E3B] dark:text-emerald-200 disabled:opacity-40 hover:bg-[#064E3B]/6 inline-flex items-center gap-1"
                       >
                         <span>Next</span>
@@ -759,7 +761,7 @@ export const LexiconDrawerContent: React.FC<
           rows={3}
           value={noteDraft}
           onChange={(e) => setNoteDraft(e.target.value)}
-          placeholder="Write a personal contemplation or memorization cue for this verse..."
+          placeholder="Write a personal contemplation or memorization cue for this Ayah..."
           className="w-full rounded-xl border border-[#064E3B]/15 dark:border-emerald-300/20 bg-white dark:bg-[#041D17] px-3.5 py-2.5 text-sm text-[#022C22] dark:text-[#E6FFF4] placeholder:text-[#707974] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
         />
         <button
