@@ -33,7 +33,6 @@ import {
   getAiTtsAudioUrl,
   getCachedAiTtsUrl,
   isUnlockingAudioEvent,
-  prefetchAiTtsAudio,
   unlockAudioElement,
 } from '../utils/aiTts';
 import { SpeechBounds, analyzeSpeechBounds } from '../utils/speechBounds';
@@ -355,71 +354,6 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
     }
   }, []);
 
-  // Pre-warm human EveryAyah / Dua / Kalima MP3s and local Qari audio files into CacheStorage
-  useEffect(() => {
-    const controller = new AbortController();
-    const urlSet = new Set<string>();
-    const enqueueSource = (src: Pick<DuaOrKalimaItem, 'audioUrl' | 'fallbackAudioUrl' | 'quranRange' | 'quranRef'>) => {
-      if (src.audioUrl) {
-        urlSet.add(src.audioUrl);
-      } else if (src.quranRange) {
-        for (let a = src.quranRange.startAyah; a <= src.quranRange.endAyah; a++) {
-          urlSet.add(getEveryAyahUrl(reciter.everyAyahFolder, src.quranRange.surahId, a));
-        }
-      } else if (src.quranRef) {
-        urlSet.add(
-          getEveryAyahUrl(
-            reciter.everyAyahFolder,
-            src.quranRef.surahId,
-            src.quranRef.ayahNumber
-          )
-        );
-      }
-      if (src.fallbackAudioUrl) urlSet.add(src.fallbackAudioUrl);
-    };
-
-    for (const item of filteredItems) {
-      enqueueSource(item);
-      if (item.alternates) {
-        for (const alt of item.alternates) {
-          enqueueSource(alt);
-        }
-      }
-    }
-    const audioUrls = Array.from(urlSet);
-
-    let cursor = 0;
-    const worker = async () => {
-      while (!controller.signal.aborted) {
-        const idx = cursor++;
-        if (idx >= audioUrls.length) return;
-        const url = audioUrls[idx];
-        const cached = await ensureAudioCached(url, controller.signal);
-        if (cached && !controller.signal.aborted) {
-          void analyzeSpeechBounds(url);
-        }
-      }
-    };
-
-    void Promise.all(
-      Array.from({ length: Math.min(3, audioUrls.length) }, () => worker())
-    );
-
-    const localQariItems = filteredItems.filter((item) => !getPrimaryAudioUrl(item));
-    if (localQariItems.length > 0) {
-      void prefetchAiTtsAudio(
-        localQariItems.map((item) => ({
-          text: item.arabic,
-          voiceName: 'Charon',
-          style: QARI_TTS_STYLES.dua,
-        })),
-        { signal: controller.signal, concurrency: 2, delayMs: 0 }
-      );
-    }
-
-    return () => controller.abort();
-  }, [filteredItems, getPrimaryAudioUrl, reciter.everyAyahFolder]);
-
   // Smooth auto-scroll active item into clear safe view during playback
   useEffect(() => {
     if (!activeId || !isPlaying || !autoScrollEnabled) return;
@@ -512,7 +446,9 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
       }
       try {
         window.speechSynthesis.cancel();
-        const voices = window.speechSynthesis.getVoices();
+        const voices = window.speechSynthesis.getVoices().filter((voice) =>
+          voice.localService === true && /^ar(?:[-_]|$)/i.test(voice.lang));
+        if (!voices.length) return false;
         const { voice: arabicVoice, pitch } = selectRegionalArabicVoice(
           voices,
           settings.qariVoiceProfile ?? 'recorded'
@@ -522,8 +458,9 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
         const utterance = new SpeechSynthesisUtterance(
           normalizeArabicForSpeech(item.arabic)
         );
-        utterance.lang = arabicVoice?.lang || 'ar-SA';
-        if (arabicVoice) utterance.voice = arabicVoice;
+        if (!arabicVoice) return false;
+        utterance.lang = arabicVoice.lang;
+        utterance.voice = arabicVoice;
         utterance.pitch = pitch;
         utterance.rate = Math.max(0.65, Math.min(1.3, settings.playbackSpeed * 0.9));
         setSpeechCharIndex(null);

@@ -1,0 +1,20 @@
+{
+  // Cloudflare Workers Builds runs `npx wrangler deploy` on main.
+  "name": "noor-recite",
+  "main": ".wrangler/noor-preview-entry.mjs",
+  "no_bundle": true,
+  "build": { "command": "npm run build && node scripts/build-cloudflare-preview.mjs" },
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "keep_vars": true,
+  "routes": [
+    { "pattern": "noorreccite.com", "custom_domain": true },
+    { "pattern": "www.noorreccite.com", "custom_domain": true }
+  ],
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api", "/api/*"]
+  }
+}
