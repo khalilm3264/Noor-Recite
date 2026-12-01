@@ -276,37 +276,6 @@ export const HadithsView: React.FC<HadithsViewProps> = ({
     return () => document.removeEventListener('visibilitychange', handleVisibility);
   }, []);
 
-  // Early warm-up of visible Hadiths into local Disk/RAM cache from bundled static MP3s
-  useEffect(() => {
-    if (filteredItems.length === 0) return;
-    const ctrl = new AbortController();
-    const activeIdx = activeId
-      ? filteredItems.findIndex((h) => h.id === activeId)
-      : -1;
-    const ordered =
-      activeIdx >= 0
-        ? [
-            ...filteredItems.slice(activeIdx + 1),
-            ...filteredItems.slice(0, activeIdx),
-          ]
-        : filteredItems;
-
-    void prefetchAiTtsAudio(
-      ordered.map((h) => ({
-        text: h.arabic,
-        voiceName: 'Charon',
-        style: QARI_TTS_STYLES.hadith,
-      })),
-      {
-        signal: ctrl.signal,
-        concurrency: 3,
-        delayMs: 0,
-      }
-    );
-
-    return () => ctrl.abort();
-  }, [filteredItems, activeId]);
-
   // Smooth auto-scroll active card into clear safe view when playing or advancing
   useEffect(() => {
     if (!activeId || !isSpeaking || !autoScrollEnabled) return;
@@ -343,7 +312,9 @@ export const HadithsView: React.FC<HadithsViewProps> = ({
       }
       try {
         window.speechSynthesis.cancel();
-        const voices = window.speechSynthesis.getVoices();
+        const voices = window.speechSynthesis.getVoices().filter((voice) =>
+          voice.localService === true && /^ar(?:[-_]|$)/i.test(voice.lang));
+        if (!voices.length) return false;
         const { voice: arabicVoice, pitch } = selectRegionalArabicVoice(
           voices,
           settings.qariVoiceProfile ?? 'recorded'
@@ -352,8 +323,9 @@ export const HadithsView: React.FC<HadithsViewProps> = ({
         const utterance = new SpeechSynthesisUtterance(
           normalizeArabicHadithForSpeech(item.arabic)
         );
-        utterance.lang = arabicVoice?.lang || 'ar-SA';
-        if (arabicVoice) utterance.voice = arabicVoice;
+        if (!arabicVoice) return false;
+        utterance.lang = arabicVoice.lang;
+        utterance.voice = arabicVoice;
         utterance.pitch = pitch;
         utterance.rate = Math.max(
           0.65,
@@ -430,12 +402,12 @@ export const HadithsView: React.FC<HadithsViewProps> = ({
       setCurrentTime(0);
       setDuration(0);
 
-      // Keep the next 3 upcoming queue items hot in RAM so background onEnded transitions remain zero-gap
+      // Warm only the next item during playback so background onEnded transitions remain zero-gap
       if (continueQueue) {
         const list = filteredRef.current;
         const curIdx = list.findIndex((h) => h.id === item.id);
         if (curIdx >= 0) {
-          const lookahead = list.slice(curIdx + 1, curIdx + 4);
+          const lookahead = list.slice(curIdx + 1, curIdx + 2);
           if (lookahead.length > 0) {
             void prefetchAiTtsAudio(
               lookahead.map((h) => ({
@@ -443,7 +415,7 @@ export const HadithsView: React.FC<HadithsViewProps> = ({
                 voiceName: 'Charon',
                 style: QARI_TTS_STYLES.hadith,
               })),
-              { concurrency: 3, delayMs: 0 }
+              { concurrency: 1, delayMs: 0 }
             );
           }
         }

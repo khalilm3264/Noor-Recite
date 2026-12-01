@@ -12,7 +12,6 @@ import {
   WordToken,
 } from '../types/quran';
 import { getWordMeaningText, hasLocalizedWordMeaning } from '../utils/translationConfig';
-import { translateTextsBatch } from '../utils/localizedText';
 
 export const RECITERS: Reciter[] = [
   {
@@ -2026,7 +2025,7 @@ const TRANSLATION_RESOURCE_IDS: Record<TranslationLanguage, number> = {
   bn: 161, // Taisirul Quran (Bengali)
   ms: 39, // Abdullah Muhammad Basmeih (Malay / Indo)
   ha: 32, // Abubakar Mahmoud Gumi (Pan-Hausa)
-  ff: 20, // Base Sahih Intl translated cleanly into Fulfulde via /api/translate-batch
+  ff: 20, // Never requested for Fulfulde; missing text falls back to the bundled edition.
   fa: 135, // IslamHouse.com (Persian / Farsi)
   tr: 77, // Diyanet Isleri (Turkish)
   ru: 45, // Elmir Kuliev (Russian)
@@ -2368,9 +2367,9 @@ const inFlightLangOverlays = new Map<string, Promise<SurahLanguageOverlay>>();
 
 export async function fetchSurahLanguageOverlay(
   surahId: number,
-  targetLang: Exclude<TranslationLanguage, 'en'>,
-  sourceVerses?: Array<{ number: number; arabic: string; translation: string; words: WordToken[] }>
+  targetLang: Exclude<TranslationLanguage, 'en'>
 ): Promise<SurahLanguageOverlay> {
+  if (targetLang === 'ff') return { versesByNumber: {} };
   const dedupeKey = `${surahId}:${targetLang}`;
   const existingPromise = inFlightLangOverlays.get(dedupeKey);
   if (existingPromise) {
@@ -2385,64 +2384,6 @@ export async function fetchSurahLanguageOverlay(
     }
 
   const versesByNumber: SurahLanguageOverlay['versesByNumber'] = {};
-
-  if (targetLang === 'ff') {
-    let baseVerses = sourceVerses;
-    if (!baseVerses || baseVerses.length === 0) {
-      const enRes = await fetch(
-        `https://api.quran.com/api/v4/verses/by_chapter/${surahId}?words=false&translations=20&per_page=50&page=1`
-      );
-      if (enRes.ok) {
-        const enJson = await enRes.json();
-        const totalPages = Math.max(1, Number(enJson?.pagination?.total_pages || 1));
-        const allEn: QuranComVerse[] = Array.isArray(enJson?.verses) ? [...enJson.verses] : [];
-        if (totalPages > 1) {
-          const rest = await Promise.all(
-            Array.from({ length: totalPages - 1 }, (_, i) =>
-              fetch(
-                `https://api.quran.com/api/v4/verses/by_chapter/${surahId}?words=false&translations=20&per_page=50&page=${i + 2}`
-              ).then((r) => (r.ok ? r.json() : { verses: [] }))
-            )
-          );
-          for (const pj of rest) {
-            if (Array.isArray(pj?.verses)) allEn.push(...pj.verses);
-          }
-        }
-        baseVerses = allEn.map((v) => ({
-          number: v.verse_number,
-          arabic: '',
-          translation: stripHtmlTags(v.translations?.[0]?.text || ''),
-          words: [],
-        }));
-      }
-    }
-
-    if (!baseVerses || baseVerses.length === 0) {
-      throw new Error('Unable to load base verses for Fulfulde translation.');
-    }
-
-    const translatedMap = await translateTextsBatch(
-      'ff',
-      baseVerses.map((v) => ({
-        id: String(v.number),
-        text: v.translation,
-        arabic: v.arabic,
-      }))
-    );
-
-    for (const v of baseVerses) {
-      const ffText = translatedMap[String(v.number)];
-      if (ffText) {
-        versesByNumber[v.number] = { translation: ffText };
-      }
-    }
-
-    const overlay: SurahLanguageOverlay = { versesByNumber };
-    if (Object.keys(versesByNumber).length > 0) {
-      void writeDataCache(cacheKey, overlay);
-    }
-    return overlay;
-  }
 
   const resourceId = TRANSLATION_RESOURCE_IDS[targetLang];
   const wordApiLang =
@@ -2645,7 +2586,7 @@ export async function fetchSurahFromApi(entry: SurahDirectoryEntry): Promise<Sur
 
   try {
     const firstRes = await fetch(
-      `https://api.quran.com/api/v4/verses/by_chapter/${entry.id}?words=true&translations=${TRANSLATION_RESOURCE_IDS.en},${TRANSLATION_RESOURCE_IDS.hi},${TRANSLATION_RESOURCE_IDS.ur}&word_fields=text_uthmani&per_page=50&page=1`
+      `https://api.quran.com/api/v4/verses/by_chapter/${entry.id}?words=true&translations=${TRANSLATION_RESOURCE_IDS.en}&word_fields=text_uthmani&per_page=50&page=1`
     );
     if (firstRes.ok) {
       const firstJson = await firstRes.json();
@@ -2658,7 +2599,7 @@ export async function fetchSurahFromApi(entry: SurahDirectoryEntry): Promise<Sur
         const restPages = await Promise.all(
           Array.from({ length: totalPages - 1 }, (_, i) =>
             fetch(
-              `https://api.quran.com/api/v4/verses/by_chapter/${entry.id}?words=true&translations=${TRANSLATION_RESOURCE_IDS.en},${TRANSLATION_RESOURCE_IDS.hi},${TRANSLATION_RESOURCE_IDS.ur}&word_fields=text_uthmani&per_page=50&page=${i + 2}`
+              `https://api.quran.com/api/v4/verses/by_chapter/${entry.id}?words=true&translations=${TRANSLATION_RESOURCE_IDS.en}&word_fields=text_uthmani&per_page=50&page=${i + 2}`
             ).then((r) => (r.ok ? r.json() : { verses: [] }))
           )
         );
@@ -2693,16 +2634,7 @@ export async function fetchSurahFromApi(entry: SurahDirectoryEntry): Promise<Sur
               ?.text ??
             v.translations?.[0]?.text ??
             '';
-          const hiRaw =
-            v.translations?.find((t) => t.resource_id === TRANSLATION_RESOURCE_IDS.hi)
-              ?.text ?? '';
-          const urRaw =
-            v.translations?.find((t) => t.resource_id === TRANSLATION_RESOURCE_IDS.ur)
-              ?.text ?? '';
-
           const translation = stripHtmlTags(enRaw);
-          const translationHi = hiRaw ? stripHtmlTags(hiRaw) : undefined;
-          const translationUr = urRaw ? stripHtmlTags(urRaw) : undefined;
           const translationSegments = alignTranslationSegments(translation, words, 'en');
 
           return {
@@ -2712,8 +2644,6 @@ export async function fetchSurahFromApi(entry: SurahDirectoryEntry): Promise<Sur
             arabic,
             transliteration,
             translation,
-            translationHi,
-            translationUr,
             translationSegments,
             tafsirBrief: `Surah ${entry.nameSimple}, Verse ${v.verse_number}. Reflect on the rhythmic cadence and clarity of the Uthmani script.`,
             words,
@@ -2792,7 +2722,7 @@ export async function fetchSurahFromApi(entry: SurahDirectoryEntry): Promise<Sur
     };
   });
 
-  return {
+  const builtSurah: Surah = {
     id: entry.id,
     nameArabic: entry.nameArabic,
     nameSimple: entry.nameSimple,
@@ -2805,6 +2735,8 @@ export async function fetchSurahFromApi(entry: SurahDirectoryEntry): Promise<Sur
     featured: entry.featured,
     ayahs,
   };
+  await writeDataCache(cacheKey, builtSurah);
+  return builtSurah;
 }
 
 // Canonical 30-Juz Boundaries verified from Quran.com / Medina Mushaf

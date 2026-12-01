@@ -43,7 +43,6 @@ import {
   getAiTtsAudioUrl,
   getCachedAiTtsUrl,
   isUnlockingAudioEvent,
-  prefetchAiTtsAudio,
   QARI_TTS_STYLES,
   unlockAudioElement,
 } from '../utils/aiTts';
@@ -422,77 +421,6 @@ export const SalahView: React.FC<SalahViewProps> = ({
     }
   }, []);
 
-  // Pre-warm Qur'anic EveryAyah verses (including all 7 verses of Al-Fatiha) and human Salah MP3s in background
-  useEffect(() => {
-    const controller = new AbortController();
-    const urls = new Set<string>();
-    for (const step of SALAH_POSTURE_STEPS) {
-      if (step.quranRange) {
-        for (let a = step.quranRange.startAyah; a <= step.quranRange.endAyah; a++) {
-          urls.add(getEveryAyahUrl(reciter.everyAyahFolder, step.quranRange.surahId, a));
-        }
-      } else if (step.quranRef) {
-        urls.add(
-          getEveryAyahUrl(
-            reciter.everyAyahFolder,
-            step.quranRef.surahId,
-            step.quranRef.ayahNumber
-          )
-        );
-      }
-      if (step.audioUrl) urls.add(step.audioUrl);
-      if (step.fallbackAudioUrl) urls.add(step.fallbackAudioUrl);
-    }
-    for (const guide of PRAYER_GUIDES) {
-      if (guide.specialAudio?.audioUrl) urls.add(guide.specialAudio.audioUrl);
-      if (guide.specialAudio?.fallbackAudioUrl) urls.add(guide.specialAudio.fallbackAudioUrl);
-    }
-    for (const w of WUDU_STEPS) {
-      if (w.audioUrl) urls.add(w.audioUrl);
-    }
-    urls.add('https://www.hisnmuslim.com/audio/ar/69.mp3');
-
-    const urlList = Array.from(urls);
-    let cursor = 0;
-    const worker = async () => {
-      while (!controller.signal.aborted) {
-        const idx = cursor++;
-        if (idx >= urlList.length) return;
-        const url = urlList[idx];
-        const cached = await ensureAudioCached(url, controller.signal);
-        if (cached && !controller.signal.aborted) {
-          void analyzeSpeechBounds(url);
-        }
-      }
-    };
-    void Promise.all(
-      Array.from({ length: Math.min(3, urlList.length) }, () => worker())
-    );
-
-    return () => controller.abort();
-  }, [reciter.everyAyahFolder]);
-
-  // Preload local static Qari MP3 clips for targets without EveryAyah or external human MP3
-  useEffect(() => {
-    const controller = new AbortController();
-    const localCandidates = activeTabQueue.filter(
-      (t) => !t.quranRef && !t.quranRange && !t.audioUrl && t.arabic.trim().length > 0
-    );
-
-    if (localCandidates.length > 0) {
-      void prefetchAiTtsAudio(
-        localCandidates.map((t) => ({
-          text: t.arabic,
-          voiceName: 'Charon',
-          style: QARI_TTS_STYLES.salah,
-        })),
-        { signal: controller.signal, concurrency: 3, delayMs: 0 }
-      );
-    }
-
-    return () => controller.abort();
-  }, [activeTabQueue]);
-
   // Smooth auto-scroll active Salah card/section into clear safe view during playback / Reading Mode
   useEffect(() => {
     if (!activeTarget?.scrollElementId || !isPlaying || !autoScrollEnabled) return;
@@ -556,7 +484,9 @@ export const SalahView: React.FC<SalahViewProps> = ({
       }
       try {
         window.speechSynthesis.cancel();
-        const voices = window.speechSynthesis.getVoices();
+        const voices = window.speechSynthesis.getVoices().filter((voice) =>
+          voice.localService === true && /^ar(?:[-_]|$)/i.test(voice.lang));
+        if (!voices.length) return false;
         const { voice: arabicVoice, pitch } = selectRegionalArabicVoice(
           voices,
           settings.qariVoiceProfile ?? 'recorded'
@@ -565,8 +495,9 @@ export const SalahView: React.FC<SalahViewProps> = ({
         const utterance = new SpeechSynthesisUtterance(
           normalizeArabicForSpeech(target.arabic)
         );
-        utterance.lang = arabicVoice?.lang || 'ar-SA';
-        if (arabicVoice) utterance.voice = arabicVoice;
+        if (!arabicVoice) return false;
+        utterance.lang = arabicVoice.lang;
+        utterance.voice = arabicVoice;
         utterance.pitch = pitch;
         utterance.rate = Math.max(
           0.65,

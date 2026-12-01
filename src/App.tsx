@@ -1,5 +1,5 @@
 import { WARSH_PREVIEW_NOTICE } from './data/qiraatData';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   AppScreen,
@@ -39,10 +39,8 @@ import {
 } from './data/quranData';
 import { QuranTopicCollection } from './data/topicsData';
 import {
-  ensureAudioCached,
   getCachedAudioSrc,
   isAudioCached,
-  prefetchSurahAudio,
 } from './utils/audioCache';
 import { getLocalDateKey } from './utils/dailyStreak';
 import {
@@ -68,7 +66,6 @@ import {
   saveFavoritesToStorage,
   toggleFavoriteItem,
 } from './utils/favorites';
-import { prefetchAllLocalQariAudio } from './utils/aiTts';
 import {
   SpeechBounds,
   analyzeSpeechBounds,
@@ -78,7 +75,6 @@ import {
   applyVoiceTimbreProfile,
   updateBackgroundMediaSession,
 } from './utils/useSmoothReadingPlayback';
-import { DUAS_AND_KALIMAS } from './data/duasAndKalimas';
 import { MobileBottomNav, TopNav } from './components/TopNav';
 import { SurahChips } from './components/SurahChips';
 import { SurahHeaderBanner } from './components/SurahHeaderBanner';
@@ -87,23 +83,34 @@ import { DailyGoalReminderToast } from './components/DailyGoalReminderToast';
 import { AyahCard } from './components/AyahCard';
 import { FloatingPlayerDeck } from './components/FloatingPlayerDeck';
 import { LexiconDrawer } from './components/LexiconDrawer';
-import { SettingsModal } from './components/SettingsModal';
-import { SurahIndexView } from './components/SurahIndexView';
-import { KhatmahPlannerView } from './components/KhatmahPlannerView';
-import { TopicsExplorerView } from './components/TopicsExplorerView';
-import { HifzQuizView } from './components/HifzQuizView';
-import { DuasKalimasView } from './components/DuasKalimasView';
-import { HadithsView } from './components/HadithsView';
-import { SalahView } from './components/SalahView';
-import { TajweedStudioView } from './components/TajweedStudioView';
-import { BookmarksView } from './components/BookmarksView';
-import { GoogleDriveView } from './components/GoogleDriveView';
-import { PdfExportModal } from './components/PdfExportModal';
-import { PdfExportScope } from './utils/pdfExport';
-import { NoorDriveBackupPayload } from './utils/googleDriveApi';
 
-// Firebase is only needed for Google Drive sign-in, so it loads after the page settles (or when
-// someone signs in) instead of in the initial bundle.
+
+
+
+
+
+
+
+
+
+
+
+import type { PdfExportScope } from './utils/pdfExport';
+import type { NoorDriveBackupPayload } from './utils/googleDriveApi';
+
+const SurahIndexView = lazy(() => import('./components/SurahIndexView').then((m) => ({ default: m.SurahIndexView })));
+const KhatmahPlannerView = lazy(() => import('./components/KhatmahPlannerView').then((m) => ({ default: m.KhatmahPlannerView })));
+const TopicsExplorerView = lazy(() => import('./components/TopicsExplorerView').then((m) => ({ default: m.TopicsExplorerView })));
+const HifzQuizView = lazy(() => import('./components/HifzQuizView').then((m) => ({ default: m.HifzQuizView })));
+const DuasKalimasView = lazy(() => import('./components/DuasKalimasView').then((m) => ({ default: m.DuasKalimasView })));
+const HadithsView = lazy(() => import('./components/HadithsView').then((m) => ({ default: m.HadithsView })));
+const SalahView = lazy(() => import('./components/SalahView').then((m) => ({ default: m.SalahView })));
+const TajweedStudioView = lazy(() => import('./components/TajweedStudioView').then((m) => ({ default: m.TajweedStudioView })));
+const BookmarksView = lazy(() => import('./components/BookmarksView').then((m) => ({ default: m.BookmarksView })));
+const GoogleDriveView = lazy(() => import('./components/GoogleDriveView').then((m) => ({ default: m.GoogleDriveView })));
+const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })));
+const PdfExportModal = lazy(() => import('./components/PdfExportModal').then((m) => ({ default: m.PdfExportModal })));
+// Firebase only loads when someone opens Drive or signs in.
 type DriveAuthModule = typeof import('./utils/googleDriveAuth');
 let driveAuthModulePromise: Promise<DriveAuthModule> | null = null;
 function loadDriveAuth(): Promise<DriveAuthModule> {
@@ -697,6 +704,7 @@ export default function App() {
   const [driveAuthError, setDriveAuthError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (activeScreen !== 'drive') return;
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
     const start = () => {
@@ -721,19 +729,12 @@ export default function App() {
           // Offline or blocked: Drive stays signed out until the person tries to sign in.
         });
     };
-    const timer = window.setTimeout(() => {
-      if (typeof window.requestIdleCallback === 'function') {
-        window.requestIdleCallback(start, { timeout: 5000 });
-      } else {
-        start();
-      }
-    }, 1500);
+    start();
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
       unsubscribe?.();
     };
-  }, []);
+  }, [activeScreen]);
 
   const handleDriveSignIn = useCallback(async () => {
     setIsDriveSigningIn(true);
@@ -984,6 +985,7 @@ export default function App() {
 
   // Fetch exact Quran.com word timing segments for active surah + reciter (or reciter 7 Murattal template for Saad Al-Ghamdi)
   useEffect(() => {
+    if (!isPlaying) return;
     const targetQuranComId = activeReciter.quranComId ?? 7;
     const cacheKey = `${targetQuranComId}-${activeSurah.id}`;
     if (chapterTimingCache[cacheKey] || fetchingTimingsRef.current.has(cacheKey)) {
@@ -1008,11 +1010,11 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [activeReciter.quranComId, activeSurah.id, chapterTimingCache]);
+  }, [isPlaying, activeReciter.quranComId, activeSurah.id, chapterTimingCache]);
 
   // Hydrate localized verse translations, word glosses, and aligned segments without interrupting playback
   useEffect(() => {
-    if (activeTranslationLang === 'en') return;
+    if (activeTranslationLang === 'en' || activeTranslationLang === 'ff') return;
     const surahId = activeSurah.id;
     const targetLang = activeTranslationLang;
     const needsHydration = activeSurah.ayahs.some((a) => {
@@ -1022,7 +1024,6 @@ export default function App() {
         (targetLang === 'ur' && Boolean(a.translationUr));
       const hasSegs = Boolean(getAyahTranslationSegments(a, targetLang)?.length);
       const needsWordGloss =
-        targetLang !== 'ff' &&
         targetLang !== 'ha' &&
         targetLang !== 'ru' &&
         targetLang !== 'zh' &&
@@ -1043,7 +1044,7 @@ export default function App() {
 
     fetchingLangOverlayRef.current.add(reqKey);
 
-    fetchSurahLanguageOverlay(surahId, targetLang, activeSurah.ayahs)
+    fetchSurahLanguageOverlay(surahId, targetLang)
       .then((overlay) => {
         if (!isMountedRef.current) return;
         setSurahCache((prev) => {
@@ -1150,6 +1151,7 @@ export default function App() {
 
   // Ensure exact chapter 1 timings are available for Basmalah opener proportions
   useEffect(() => {
+    if (!isPlaying || openerPhase !== 'basmalah') return;
     const key = '7-1';
     if (chapterTimingCache[key] || fetchingTimingsRef.current.has(key)) return;
     fetchingTimingsRef.current.add(key);
@@ -1161,7 +1163,60 @@ export default function App() {
       .finally(() => {
         fetchingTimingsRef.current.delete(key);
       });
-  }, [chapterTimingCache]);
+  }, [isPlaying, openerPhase, chapterTimingCache]);
+
+  const offlinePackRef = useRef<AbortController | null>(null);
+  const [offlinePackStatus, setOfflinePackStatus] = useState('');
+  const [isSavingOfflinePack, setIsSavingOfflinePack] = useState(false);
+  useEffect(() => {
+    return () => {
+      offlinePackRef.current?.abort();
+      offlinePackRef.current = null;
+    };
+  }, []);
+
+  const handleSaveOfflinePack = async () => {
+    if (offlinePackRef.current) return;
+    if (!('serviceWorker' in navigator) || !('caches' in window)) {
+      setOfflinePackStatus('Offline audio storage is unavailable in this browser.');
+      return;
+    }
+    const controller = new AbortController();
+    offlinePackRef.current = controller;
+    setIsSavingOfflinePack(true);
+    setOfflinePackStatus(`Preparing ${activeSurah.nameSimple} · ${activeReciter.name}…`);
+    try {
+      const { saveReaderAudioPack } = await import('./utils/offlinePack');
+      const openers = [getOpenerAudioUrl(activeReciter, 'istiadhah')];
+      if (activeSurah.hasBismillah) openers.push(getOpenerAudioUrl(activeReciter, 'basmalah'));
+      // Save the same recording source the player will prefer for this reciter.
+      const timing = activeReciter.quranComId
+        ? await fetchChapterTimingData(activeReciter.quranComId, activeSurah.id).catch(() => null)
+        : null;
+      if (timing) {
+        const key = `${activeReciter.quranComId}-${activeSurah.id}`;
+        setChapterTimingCache((prev) => ({ ...prev, [key]: timing }));
+      }
+      const ayahs = timing?.audioUrl
+        ? [timing.audioUrl]
+        : activeSurah.ayahs.map((ayah) =>
+            getEveryAyahUrl(activeReciter.everyAyahFolder, activeSurah.id, ayah.number));
+      const label = `${activeSurah.nameSimple} · ${activeReciter.name}`;
+      const { saved, total } = await saveReaderAudioPack([...openers, ...ayahs], (count, all) => {
+        setOfflinePackStatus(`Saving ${label}: ${count}/${all} recordings…`);
+      }, controller.signal);
+      if (!controller.signal.aborted) setOfflinePackStatus(saved === total
+        ? `Saved ${label} for offline listening on this device.`
+        : `Saved ${saved} of ${total} recordings for ${label}. Some files could not be downloaded.`);
+    } catch {
+      if (!controller.signal.aborted) setOfflinePackStatus('Could not save offline audio. Check your connection and browser storage, then retry.');
+    } finally {
+      if (offlinePackRef.current === controller) {
+        offlinePackRef.current = null;
+        setIsSavingOfflinePack(false);
+      }
+    }
+  };
 
   const activeEveryAyahUrl = useMemo(() => {
     if (openerPhase !== null) {
@@ -1176,6 +1231,7 @@ export default function App() {
 
   // Pre-detect exact speech onset & end silence of standalone MP3s (Saad Al-Ghamdi & openers)
   useEffect(() => {
+    if (!isPlaying) return;
     const urlsToWarm: string[] = [
       getOpenerAudioUrl(activeReciter, 'istiadhah'),
     ];
@@ -1221,6 +1277,7 @@ export default function App() {
         });
     }
   }, [
+    isPlaying,
     openerPhase,
     isChapterAudioMode,
     activeEveryAyahUrl,
@@ -1229,63 +1286,17 @@ export default function App() {
     activeAyah.number,
   ]);
 
-  // Pre-cache the whole Surah audio (openers + full chapter MP3 or all EveryAyah verse MP3s) in RAM + Cache Storage
-  useEffect(() => {
-    const controller = new AbortController();
-    const openerUrls: string[] = [
-      getOpenerAudioUrl(activeReciter, 'istiadhah'),
-    ];
-    if (activeSurah.hasBismillah) {
-      openerUrls.push(getOpenerAudioUrl(activeReciter, 'basmalah'));
-    }
-
-    // Wait briefly if this reciter uses Quran.com chapter audio and chapter data is still loading
-    if (activeReciter.quranComId && !reciterChapterData) {
-      void prefetchSurahAudio({
-        openerUrls,
-        ayahUrls: [],
-        priorityAyahIndex: 0,
-        signal: controller.signal,
-      });
-      return () => controller.abort();
-    }
-
-    const chapterAudioUrl =
-      activeReciter.quranComId && reciterChapterData?.audioUrl
-        ? reciterChapterData.audioUrl
-        : undefined;
-
-    const ayahCount = activeSurah.ayahs.length;
-    const ayahUrls = chapterAudioUrl
-      ? []
-      : Array.from({ length: ayahCount }, (_, idx) =>
-          getEveryAyahUrl(activeReciter.everyAyahFolder, activeSurah.id, idx + 1)
-        );
-
-    const priorityIdx = Math.max(0, activeAyah.number - 1);
-
-    void prefetchSurahAudio({
-      openerUrls,
-      chapterAudioUrl,
-      ayahUrls,
-      priorityAyahIndex: priorityIdx,
-      signal: controller.signal,
-    });
-
-    return () => controller.abort();
-  }, [
-    activeReciter,
-    activeSurah.id,
-    activeSurah.hasBismillah,
-    activeSurah.ayahs.length,
-    reciterChapterData,
-    activeAyah.number,
-  ]);
-
   // Preload the next uncached verse / opener audio file via secondary <audio> element
   useEffect(() => {
     const preloader = preloadAudioRef.current;
     if (!preloader) return;
+    if (!isPlaying) {
+      if (preloader.hasAttribute('src')) {
+        preloader.removeAttribute('src');
+        preloader.load();
+      }
+      return;
+    }
 
     let nextUrl = '';
     if (openerPhase === 'istiadhah') {
@@ -1309,6 +1320,7 @@ export default function App() {
       preloader.src = nextUrl;
     }
   }, [
+    isPlaying,
     openerPhase,
     activeSurah.id,
     activeSurah.hasBismillah,
@@ -2564,8 +2576,7 @@ export default function App() {
           const targetLang = activeTranslationLang;
           const langPromise = fetchSurahLanguageOverlay(
             entry.id,
-            targetLang,
-            fetchedRaw.ayahs
+            targetLang
           )
             .then((langOverlay) => {
               fetched = mergeSurahLanguageOverlay(fetched, targetLang, langOverlay);
@@ -3435,26 +3446,6 @@ export default function App() {
     }
   };
 
-  // Preload all local Qari audio assets and Kalima MP3s into CacheStorage cleanly (zero API calls)
-  useEffect(() => {
-    const ctrl = new AbortController();
-    const timer = window.setTimeout(() => {
-      void prefetchAllLocalQariAudio(ctrl.signal);
-
-      const kalimaAndCoreUrls = DUAS_AND_KALIMAS.filter(
-        (d) => d.category === 'kalimas' && d.audioUrl
-      ).map((d) => d.audioUrl as string);
-
-      void Promise.all(
-        kalimaAndCoreUrls.map((url) => ensureAudioCached(url, ctrl.signal))
-      );
-    }, 1200);
-    return () => {
-      window.clearTimeout(timer);
-      ctrl.abort();
-    };
-  }, []);
-
   // Keep MediaSession metadata & WakeLock active so Qur'an Reading Mode works smoothly in background
   useEffect(() => {
     updateBackgroundMediaSession({
@@ -3678,6 +3669,14 @@ export default function App() {
                     })
                   }
                 />
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <button type="button" disabled={isSavingOfflinePack}
+                    className="rounded-lg border border-current px-3 py-2 font-semibold disabled:opacity-50"
+                    onClick={() => void handleSaveOfflinePack()}>
+                    {isSavingOfflinePack ? 'Saving audio…' : 'Save this surah’s audio offline'}
+                  </button>
+                  <span role="status">{offlinePackStatus}</span>
+                </div>
 
                 {settings.riwayah === 'warsh' && (
                   <p role="note" className="rounded-xl border border-amber-500/30 bg-amber-50 p-3 text-xs leading-relaxed text-amber-950 dark:bg-amber-950/20 dark:text-amber-200">
@@ -3766,6 +3765,7 @@ export default function App() {
           </div>
         )}
 
+        <Suspense fallback={<p role="status" className="p-5 text-sm">Loading study view…</p>}>
         {activeScreen === 'surahs' && (
           <SurahIndexView
             directory={SURAH_DIRECTORY}
@@ -4129,6 +4129,7 @@ export default function App() {
           />
         )}
 
+        </Suspense>
         <footer className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pb-8 pt-2 text-center">
           <p className="text-xs text-[#404944]/80 dark:text-emerald-200/60 tracking-wide">
             &copy; 2026 Muhmmad Khalil &middot; Noor Recite. All rights reserved.
@@ -4183,7 +4184,8 @@ export default function App() {
         }}
       />
 
-      <SettingsModal
+      <Suspense fallback={null}>
+      {isSettingsOpen && <SettingsModal
         isOpen={isSettingsOpen}
         settings={settings}
         darkMode={darkMode}
@@ -4205,9 +4207,9 @@ export default function App() {
           setActiveScreen('drive');
           mainScrollRef.current?.scrollTo({ top: 0 });
         }}
-      />
+      />}
 
-      <PdfExportModal
+      {pdfExportState.isOpen && <PdfExportModal
         isOpen={pdfExportState.isOpen}
         initialScope={pdfExportState.scope}
         surah={activeSurah}
@@ -4223,7 +4225,7 @@ export default function App() {
           const hasAll = activeSurah.ayahs.every((a) => Boolean(a.translations?.[lang]));
           if (hasAll) return;
           try {
-            const overlay = await fetchSurahLanguageOverlay(surahId, lang, activeSurah.ayahs);
+            const overlay = await fetchSurahLanguageOverlay(surahId, lang);
             if (!isMountedRef.current) return;
             setSurahCache((prev) => {
               const current = prev[surahId];
@@ -4243,7 +4245,9 @@ export default function App() {
             isOpen: false,
           }))
         }
-      />
+      />}
+
+      </Suspense>
 
       <DailyGoalReminderToast
         isVisible={showDailyReminder && versesRecitedCount === 0}

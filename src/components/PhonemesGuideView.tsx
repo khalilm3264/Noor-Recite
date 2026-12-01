@@ -25,7 +25,7 @@ import {
 } from '../data/arabicPhonemes';
 import { Reciter } from '../types/quran';
 import { getEveryAyahUrl } from '../data/quranData';
-import { detectPitchHz, type SpokenVerificationResult } from '../utils/pitchAnalysis';
+import { detectPitchHz } from '../utils/pitchAnalysis';
 import {
   buildPhonemePracticePrompt,
   computeSpectralFullness,
@@ -74,44 +74,6 @@ function pickPhonemeRecorderMime(): string | undefined {
     'audio/ogg;codecs=opus',
   ];
   return candidates.find((type) => MediaRecorder.isTypeSupported(type));
-}
-
-async function blobToBase64String(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      const res = typeof reader.result === 'string' ? reader.result : '';
-      const commaIdx = res.indexOf(',');
-      resolve(commaIdx >= 0 ? res.slice(commaIdx + 1) : res);
-    };
-    reader.onerror = () => reject(reader.error ?? new Error('Read failed'));
-    reader.readAsDataURL(blob);
-  });
-}
-
-async function verifyPhonemeSpokenAudio(
-  blob: Blob,
-  expectedArabic: string,
-  words: string[]
-): Promise<SpokenVerificationResult | null> {
-  try {
-    if (blob.size < 300) return null;
-    const audioBase64 = await blobToBase64String(blob);
-    const res = await fetch('/api/grade-recitation', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        audioBase64,
-        mimeType: blob.type || 'audio/webm',
-        expectedArabic,
-        words,
-      }),
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as SpokenVerificationResult;
-  } catch {
-    return null;
-  }
 }
 
 const TONGUE_SVG_PATHS: Record<TonguePoseId, string> = {
@@ -636,15 +598,6 @@ export const PhonemesGuideView: React.FC<PhonemesGuideViewProps> = ({
 
         void (async () => {
           try {
-            const expectedText = buildPhonemePracticePrompt(
-              targetPhonemeAtStart,
-              targetModeAtStart
-            );
-            const expectedWords = expectedText.split(/\s+/).filter(Boolean);
-            const verification =
-              voicedSec >= 0.25 && capturedPeakRms >= 0.015
-                ? await verifyPhonemeSpokenAudio(blob, expectedText, expectedWords)
-                : null;
             if (evalSeqRef.current !== seq) return;
             setToneReport(
               evaluatePhonemeTone(
@@ -654,7 +607,7 @@ export const PhonemesGuideView: React.FC<PhonemesGuideViewProps> = ({
                 totalSec,
                 voicedSec,
                 capturedPeakRms,
-                verification
+                null
               )
             );
           } finally {
@@ -676,7 +629,7 @@ export const PhonemesGuideView: React.FC<PhonemesGuideViewProps> = ({
       const name = err instanceof Error ? err.name : '';
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
         setMicError(
-          'Microphone permission was denied. Enable microphone access in browser settings to grade your pronunciation.'
+          'Microphone permission was denied. Enable microphone access in browser settings to practice locally.'
         );
       } else if (name === 'NotFoundError') {
         setMicError('No microphone device was found on this system.');
@@ -1300,7 +1253,7 @@ export const PhonemesGuideView: React.FC<PhonemesGuideViewProps> = ({
               <div className="flex items-center gap-2">
                 <Activity className="w-4 h-4 text-[#0F766E] dark:text-emerald-300 shrink-0" />
                 <h4 className="text-xs font-bold uppercase tracking-wider text-[#022C22] dark:text-[#E6FFF4]">
-                  Pronunciation &amp; Tone Grading
+                  On-device Voice Practice
                 </h4>
               </div>
 
@@ -1436,7 +1389,7 @@ export const PhonemesGuideView: React.FC<PhonemesGuideViewProps> = ({
                     }
                     className="ml-auto min-h-[38px] px-2.5 rounded-lg text-[11.5px] font-semibold text-[#0F766E] dark:text-emerald-300 hover:bg-[#064E3B]/6 inline-flex items-center gap-1 whitespace-nowrap"
                   >
-                    <span>Full Verse Tone Grader</span>
+                    <span>Practice a Full Verse</span>
                     <ArrowUpRight className="w-3.5 h-3.5" />
                   </button>
                 )}
@@ -1451,73 +1404,16 @@ export const PhonemesGuideView: React.FC<PhonemesGuideViewProps> = ({
               {isEvaluating && !isRecording && (
                 <div className="rounded-lg border border-[#064E3B]/12 bg-[#064E3B]/[0.04] dark:bg-emerald-400/10 px-3 py-2 text-xs font-medium text-[#0F766E] dark:text-emerald-200 flex items-center gap-2">
                   <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                  <span>Analyzing pitch contour, Makhraj weight, and articulation...</span>
+                  <span>Analyzing pitch and timing on this device…</span>
                 </div>
               )}
 
               {toneReport && !isRecording && !isEvaluating && (
                 <div className="space-y-3 pt-1">
-                  {/* Overall Score Row */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#064E3B]/10 dark:border-emerald-300/12">
-                    <div className="flex items-baseline gap-2.5">
-                      <span className="text-2xl font-bold tabular-nums text-[#003527] dark:text-amber-300">
-                        {toneReport.overallScore}%
-                      </span>
-                      <span className="text-xs font-bold text-[#022C22] dark:text-[#E6FFF4]">
-                        {toneReport.ratingLabel}
-                      </span>
-                      <span
-                        dir="rtl"
-                        className="font-quran-amiri text-sm font-bold text-[#904D00] dark:text-amber-300"
-                      >
-                        {toneReport.ratingArabic}
-                      </span>
-                    </div>
-                    <span className="text-[11px] font-medium tabular-nums text-[#404944] dark:text-emerald-200/80">
-                      {toneReport.avgPitchHz > 0
-                        ? `${toneReport.avgPitchHz} Hz avg pitch`
-                        : 'Voiceless / Consonant focus'}{' '}
-                      · Depth {toneReport.avgFullnessPercent}%
-                    </span>
-                  </div>
-
-                  {/* Metric Breakdown */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                    <div className="rounded-lg bg-white dark:bg-[#0A2921] border border-[#064E3B]/10 dark:border-emerald-300/12 px-2.5 py-2">
-                      <span className="block text-[10.5px] text-[#707974] dark:text-emerald-300/75">
-                        Tone Stability
-                      </span>
-                      <span className="font-bold tabular-nums text-[#022C22] dark:text-[#E6FFF4]">
-                        {toneReport.toneStabilityScore}%
-                      </span>
-                    </div>
-                    <div className="rounded-lg bg-white dark:bg-[#0A2921] border border-[#064E3B]/10 dark:border-emerald-300/12 px-2.5 py-2">
-                      <span className="block text-[10.5px] text-[#707974] dark:text-emerald-300/75">
-                        {selectedPhoneme.emphatic ? 'Tafkhīm Depth' : 'Tarqīq Lightness'}
-                      </span>
-                      <span className="font-bold tabular-nums text-[#022C22] dark:text-[#E6FFF4]">
-                        {toneReport.weightMatchScore}%
-                      </span>
-                    </div>
-                    <div className="rounded-lg bg-white dark:bg-[#0A2921] border border-[#064E3B]/10 dark:border-emerald-300/12 px-2.5 py-2">
-                      <span className="block text-[10.5px] text-[#707974] dark:text-emerald-300/75">
-                        Breath &amp; Clarity
-                      </span>
-                      <span className="font-bold tabular-nums text-[#022C22] dark:text-[#E6FFF4]">
-                        {toneReport.breathClarityScore}%
-                      </span>
-                    </div>
-                    <div className="rounded-lg bg-white dark:bg-[#0A2921] border border-[#064E3B]/10 dark:border-emerald-300/12 px-2.5 py-2">
-                      <span className="block text-[10.5px] text-[#707974] dark:text-emerald-300/75">
-                        Spoken Match
-                      </span>
-                      <span className="font-bold tabular-nums text-[#022C22] dark:text-[#E6FFF4]">
-                        {toneReport.spokenMatchScore !== null
-                          ? `${toneReport.spokenMatchScore}%`
-                          : 'Acoustic'}
-                      </span>
-                    </div>
-                  </div>
+                  <p className="text-xs font-medium">
+                    {toneReport.avgPitchHz > 0 ? `Average pitch: ${Math.round(toneReport.avgPitchHz)} Hz. ` : ''}
+                    On-device measurements only. The app did not verify which sound you pronounced.
+                  </p>
 
                   {/* Pitch & Tone Contour Comparison */}
                   <div className="rounded-lg bg-white dark:bg-[#0A2921] border border-[#064E3B]/10 dark:border-emerald-300/12 p-2.5">
@@ -1562,15 +1458,7 @@ export const PhonemesGuideView: React.FC<PhonemesGuideViewProps> = ({
                     </svg>
                   </div>
 
-                  {/* Summary & Coaching Feedback */}
-                  <div className="space-y-1 text-xs leading-relaxed">
-                    <p className="font-medium text-[#022C22] dark:text-[#E6FFF4]">
-                      {toneReport.summary}
-                    </p>
-                    <p className="text-[#904D00] dark:text-amber-300">
-                      Tip: {toneReport.coachTip}
-                    </p>
-                  </div>
+
                 </div>
               )}
             </div>

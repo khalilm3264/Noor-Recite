@@ -48,7 +48,7 @@ These are actual app screenshots from the reliability-update build, captured at 
 
 ## Quick start
 
-**Requirements:** Node.js 24+ and npm. A Gemini API key is optional for the basic reader and required for AI features.
+**Requirements:** Node.js 24+ and npm. The public reader does not require an AI key.
 
 ```sh
 git clone https://github.com/khalilm3264/Noor-Recite.git
@@ -60,7 +60,7 @@ npm run dev
 
 Open **http://localhost:3000**. On Windows PowerShell, use `Copy-Item .env.example .env` instead of `cp` if needed.
 
-To enable AI features, edit `.env` and set `GEMINI_API_KEY` to your own server-side key. Keep `.env` private. Never put the key in a `VITE_` variable or browser code.
+The Node server retains optional API routes for private integration tests, but the browser does not call those routes. Do not add a key to the public preview.
 
 | Command | Purpose |
 | --- | --- |
@@ -74,9 +74,9 @@ Bun is also supported through `bun install --frozen-lockfile`. Both npm and Bun 
 
 ## What needs a connection?
 
-The basic reader starts without Gemini. Loading additional chapters, translations, recorded audio, and web fonts uses external services. Some resources may be cached after use; the app does **not** promise complete offline availability.
+The public reader does not use a Gemini key. The initial view uses bundled text and loads study screens, additional chapters, published translations and recorded recitation as needed. Use **Save this surah’s audio offline** to store the current reciter’s audio and the reader shell on this device. Browser storage can be cleared or evicted; other chapters and study screens are not guaranteed offline. Google Drive backup is an explicit opt-in.
 
-AI-generated speech, some translation requests, and voice verification go through the Express server to Gemini. Recitation audio submitted for verification leaves the browser. Preferences and reading-progress records are stored locally in browser storage and do not provide account synchronization. See [AI and privacy](https://github.com/khalilm3264/Noor-Recite/wiki/AI-and-Privacy).
+Microphone recordings and acoustic practice stay on the device. The browser does not send recordings for word verification or generate translations. Where a published translation is unavailable, the reader shows available bundled text or its labeled fallback.
 
 ## Practice and text-preview limits
 

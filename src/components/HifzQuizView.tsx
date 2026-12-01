@@ -52,7 +52,6 @@ import {
   getWordMeaningText,
   isRtlTranslationLang,
 } from '../utils/translationConfig';
-import { SpokenVerificationResult } from '../utils/pitchAnalysis';
 
 type DrillMode = 'word-fill' | 'blind-recall' | 'next-ayah' | 'voice-tartil';
 
@@ -435,16 +434,8 @@ export const HifzQuizView: React.FC<HifzQuizViewProps> = ({
   );
   const [userAudioUrl, setUserAudioUrl] = useState<string | null>(null);
   const [isPlayingMine, setIsPlayingMine] = useState(false);
-  const [isEvaluatingVoice, setIsEvaluatingVoice] = useState(false);
   const [voiceCheckResult, setVoiceCheckResult] = useState<{
-    passed: boolean;
     voicedSec: number;
-    clarityPct: number;
-    makhrajScore: number;
-    maddScore: number;
-    ghunnahScore: number;
-    breathScore: number;
-    overallScore: number;
     message: string;
   } | null>(null);
   const [micError, setMicError] = useState<string | null>(null);
@@ -797,7 +788,6 @@ export const HifzQuizView: React.FC<HifzQuizViewProps> = ({
 
       recorder.onstop = async () => {
         const voicedSec = voicedMsRef.current / 1000;
-        const clarityPct = Math.min(100, Math.round(peakRmsRef.current * 240));
         const blob = new Blob(chunksRef.current, {
           type: recorder.mimeType || 'audio/webm',
         });
@@ -809,163 +799,12 @@ export const HifzQuizView: React.FC<HifzQuizViewProps> = ({
         cleanupMicHardware();
 
         const hasAudioSignal = voicedSec >= 0.55 && peakRmsRef.current >= 0.022;
-        if (!hasAudioSignal) {
-          setVoiceCheckResult({
-            passed: false,
-            voicedSec,
-            clarityPct,
-            makhrajScore: Math.round(clarityPct * 0.35),
-            maddScore: 10,
-            ghunnahScore: 10,
-            breathScore: 12,
-            overallScore: Math.min(24, Math.round(clarityPct * 0.25)),
-            message: `Very soft or short signal (${voicedSec.toFixed(1)}s). Speak aloud near the mic and recite the full verse clearly in Arabic.`,
-          });
-          return;
-        }
-
-        setIsEvaluatingVoice(true);
-        let verification: SpokenVerificationResult | null = null;
-        try {
-          if (blob.size >= 400) {
-            const audioBase64 = await new Promise<string>((resolve, reject) => {
-              const reader = new FileReader();
-              reader.onloadend = () => {
-                const res = typeof reader.result === 'string' ? reader.result : '';
-                const idx = res.indexOf(',');
-                resolve(idx >= 0 ? res.slice(idx + 1) : res);
-              };
-              reader.onerror = () => reject(reader.error ?? new Error('Read failed'));
-              reader.readAsDataURL(blob);
-            });
-            const resp = await fetch('/api/grade-recitation', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                audioBase64,
-                mimeType: blob.type || 'audio/webm',
-                expectedArabic: getAyahDisplayArabic(
-                  activeQuestion.ayah,
-                  riwayah,
-                  maghrebiOrthography
-                ),
-                words: activeQuestion.ayah.words
-                  .map((w) =>
-                    getWordDisplayArabic(activeQuestion.ayah, w, riwayah, maghrebiOrthography)
-                  )
-                  .filter(Boolean),
-              }),
-            });
-            if (resp.ok) {
-              verification = (await resp.json()) as SpokenVerificationResult;
-            }
-          }
-        } catch {
-          // Handled safely via strict fallback below
-        } finally {
-          setIsEvaluatingVoice(false);
-        }
-
-        const targetDur = Math.max(2.2, activeQuestion.ayah.durationSec || 5);
-        const pacingRatio = Math.min(1, voicedSec / Math.max(1.4, targetDur * 0.72));
-        const matchPct = verification
-          ? Math.round((verification.wordMatchRatio * 0.75 + verification.charSimilarity * 0.25) * 100)
-          : null;
-
-        let passed = false;
-        let makhrajScore = 0;
-        let maddScore = 0;
-        let ghunnahScore = 0;
-        let breathScore = 0;
-        let overallScore = 0;
-        let message = '';
-
-        if (verification) {
-          if (!verification.isArabicSpeech || verification.wordMatchRatio < 0.25) {
-            passed = false;
-            const wrongCap = Math.max(4, Math.round((matchPct ?? 0) * 0.45));
-            makhrajScore = Math.min(22, wrongCap + 4);
-            maddScore = Math.min(24, Math.round(pacingRatio * 20));
-            ghunnahScore = Math.min(18, wrongCap + 2);
-            breathScore = Math.min(26, Math.round(pacingRatio * 24));
-            overallScore = Math.min(22, Math.round((makhrajScore + maddScore + ghunnahScore + breathScore) / 4));
-            const heardNote =
-              verification.transcript && !/^\[?(silence|noise)/i.test(verification.transcript)
-                ? `Heard "${verification.transcript.slice(0, 55)}". `
-                : '';
-            message = `${heardNote}Spoken audio did not match Ayah ${activeQuestion.ayah.verseKey} (${verification.matchedWordCount}/${verification.expectedWordCount} Arabic words matched). Recite the exact Arabic verse clearly.`;
-          } else if (verification.wordMatchRatio < 0.65) {
-            passed = false;
-            const partialPct = matchPct ?? 45;
-            makhrajScore = Math.min(68, Math.round(partialPct * 0.92));
-            maddScore = Math.min(68, Math.round((pacingRatio * 60 + partialPct * 0.4) * 0.75));
-            ghunnahScore = Math.min(65, Math.round(partialPct * 0.88));
-            breathScore = Math.min(70, Math.round(pacingRatio * 55 + 15));
-            overallScore = Math.min(68, Math.round((makhrajScore + maddScore + ghunnahScore + breathScore) / 4));
-            message = `Partial Arabic match (${verification.matchedWordCount}/${verification.expectedWordCount} words · ${overallScore}%). Recite the complete verse steadily from memory.`;
-          } else {
-            passed = true;
-            const verifiedBase = matchPct ?? 82;
-            makhrajScore = Math.min(98, Math.max(66, Math.round(verifiedBase * 0.72 + clarityPct * 0.28)));
-            maddScore = Math.min(97, Math.max(65, Math.round(pacingRatio * 55 + verifiedBase * 0.42)));
-            ghunnahScore = Math.min(98, Math.max(66, Math.round(verifiedBase * 0.68 + pacingRatio * 30)));
-            breathScore = Math.min(97, Math.max(66, Math.round(pacingRatio * 62 + clarityPct * 0.34)));
-            overallScore = Math.round((makhrajScore + maddScore + ghunnahScore + breathScore) / 4);
-            message = `Masha'Allah! Verified Arabic recitation (${verification.matchedWordCount}/${verification.expectedWordCount} words · ${overallScore}% match). Review your 4-metric breakdown or advance your SRS stage.`;
-          }
-        } else {
-          // Strict offline fallback: cannot pass without spoken-word verification
-          passed = false;
-          makhrajScore = Math.min(58, Math.round(clarityPct * 0.55));
-          maddScore = Math.min(58, Math.round(pacingRatio * 56));
-          ghunnahScore = Math.min(55, Math.round(clarityPct * 0.52));
-          breathScore = Math.min(60, Math.round(pacingRatio * 58));
-          overallScore = Math.min(58, Math.round((makhrajScore + maddScore + ghunnahScore + breathScore) / 4));
-          message = `Acoustic cadence captured (${voicedSec.toFixed(1)}s), but live Arabic word verification is temporarily unreachable. Please retry in a moment to record a verified score.`;
-        }
-
         setVoiceCheckResult({
-          passed,
           voicedSec,
-          clarityPct,
-          makhrajScore,
-          maddScore,
-          ghunnahScore,
-          breathScore,
-          overallScore,
-          message,
+          message: hasAudioSignal
+            ? `Recorded ${voicedSec.toFixed(1)} seconds of voice on this device. Replay it and compare with the verse. Words and pronunciation have not been verified.`
+            : `Very soft or short signal (${voicedSec.toFixed(1)}s). Try again closer to the microphone.`,
         });
-
-        if (passed && !isChecked) {
-          setIsChecked(true);
-          setStats((prev) => {
-            const nextStreak = prev.streak + 1;
-            return {
-              streak: nextStreak,
-              bestStreak: Math.max(prev.bestStreak, nextStreak),
-              totalAnswered: prev.totalAnswered + 1,
-              totalCorrect: prev.totalCorrect + 1,
-              xp: prev.xp + 30,
-            };
-          });
-          onAdvanceSpacedStage?.(
-            activeQuestion.ayah.verseKey,
-            activeQuestion.surah.id,
-            activeQuestion.surah.nameSimple,
-            activeQuestion.ayah.number,
-            overallScore
-          );
-          const currentQueueItem = spacedQueue.find(
-            (q) => q.verseKey === activeQuestion.ayah.verseKey
-          );
-          const nextStage = Math.min(5, (currentQueueItem?.stage ?? 1) + 1) as 1 | 2 | 3 | 4 | 5;
-          onRecordHifzProgress?.(
-            activeQuestion.ayah.verseKey,
-            activeQuestion.surah.id,
-            overallScore >= 85 || nextStage >= 4 ? 'mastered' : 'memorized',
-            nextStage
-          );
-        }
       };
 
       recorder.start(100);
@@ -1124,7 +963,7 @@ export const HifzQuizView: React.FC<HifzQuizViewProps> = ({
                 { id: 'word-fill', label: 'Word Fill' },
                 { id: 'blind-recall', label: 'Blind Recall' },
                 { id: 'next-ayah', label: 'Next Ayah' },
-                { id: 'voice-tartil', label: 'Tartīl Match' },
+                { id: 'voice-tartil', label: 'Voice Practice' },
               ] as { id: DrillMode; label: string }[]
             ).map((m) => {
               const active = drillMode === m.id;
@@ -1172,7 +1011,6 @@ export const HifzQuizView: React.FC<HifzQuizViewProps> = ({
                         activeQuestion.surah.id,
                         activeQuestion.surah.nameSimple,
                         activeQuestion.ayah.number,
-                        voiceCheckResult?.overallScore
                       );
                       setStageAdvanceMsg(
                         currentStage < 5
@@ -1620,7 +1458,7 @@ export const HifzQuizView: React.FC<HifzQuizViewProps> = ({
                   }
 
                   // Blank slot pill
-                  const revealCorrect = isChecked || (drillMode === 'voice-tartil' && voiceCheckResult?.passed);
+                  const revealCorrect = isChecked;
                   const isWrongPick = isChecked && chosenOption && !chosenOption.isCorrect;
 
                   return (
@@ -1707,7 +1545,7 @@ export const HifzQuizView: React.FC<HifzQuizViewProps> = ({
                   </span>
                 </div>
                 <span className="text-[11px] font-semibold text-[#0F766E] dark:text-emerald-300">
-                  Qārī Tartil Match
+                  On-device recording
                 </span>
               </div>
 
@@ -1784,7 +1622,7 @@ export const HifzQuizView: React.FC<HifzQuizViewProps> = ({
                   }
                   className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#D97706]/35 text-xs font-semibold text-[#904D00] dark:text-amber-300 hover:bg-[#D97706]/10 flex items-center gap-1.5"
                 >
-                  <span>Full Tone Grader</span>
+                  <span>Open Recitation Practice</span>
                   <ArrowUpRight className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -1793,21 +1631,8 @@ export const HifzQuizView: React.FC<HifzQuizViewProps> = ({
                 <p className="text-xs text-rose-700 dark:text-rose-300">{micError}</p>
               )}
 
-              {isEvaluatingVoice && !isRecording && (
-                <div className="rounded-xl border border-[#064E3B]/20 bg-[#064E3B]/5 dark:bg-emerald-400/10 px-3.5 py-2.5 text-xs font-medium text-[#0F766E] dark:text-emerald-200 flex items-center gap-2">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                  <span>Verifying Arabic recitation &amp; pronunciation...</span>
-                </div>
-              )}
-
-              {voiceCheckResult && !isRecording && !isEvaluatingVoice && (
-                <div
-                  className={`rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
-                    voiceCheckResult.passed
-                      ? 'border-emerald-600/25 bg-emerald-500/10 text-[#022C22] dark:text-emerald-100'
-                      : 'border-[#D97706]/35 bg-[#D97706]/10 text-[#022C22] dark:text-amber-100'
-                  }`}
-                >
+              {voiceCheckResult && !isRecording && (
+                <div role="status" className="rounded-xl border border-[#064E3B]/20 px-3.5 py-2.5 text-xs">
                   {voiceCheckResult.message}
                 </div>
               )}
@@ -2019,106 +1844,8 @@ export const HifzQuizView: React.FC<HifzQuizViewProps> = ({
             </section>
           )}
 
-          {/* Mode 3 Acoustic 4-Metric Tartil Match Scorecard */}
-          {drillMode === 'voice-tartil' && voiceCheckResult && (
-            <section className="rounded-2xl border border-[#D97706]/35 dark:border-amber-400/35 bg-white dark:bg-[#0A2921] p-5 ayah-card-resting space-y-4">
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#064E3B]/10 dark:border-emerald-300/12">
-                <div>
-                  <p className="text-sm font-bold text-[#022C22] dark:text-[#E6FFF4]">
-                    Qārī Tartīl Match Scorecard
-                  </p>
-                  <p className="text-xs text-[#404944] dark:text-emerald-200/80">
-                    Measured acoustic pacing vs {reciter.name.split(' ').slice(0, 2).join(' ')}
-                  </p>
-                </div>
-                <span className="px-2.5 py-1 rounded-full bg-[#064E3B] text-[#FEF3C7] dark:bg-emerald-500 dark:text-[#022C22] text-xs font-bold tabular-nums">
-                  {voiceCheckResult.overallScore}%
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                {[
-                  { label: 'Makhraj Clarity', val: voiceCheckResult.makhrajScore },
-                  { label: 'Madd Elongation', val: voiceCheckResult.maddScore },
-                  { label: 'Ghunnah Nasal', val: voiceCheckResult.ghunnahScore },
-                  { label: 'Breath & Waqf', val: voiceCheckResult.breathScore },
-                ].map((metric) => (
-                  <div
-                    key={metric.label}
-                    className="rounded-xl bg-[#F5FFFA] dark:bg-[#041D17] border border-[#064E3B]/10 dark:border-emerald-300/15 p-3 space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-[#404944] dark:text-emerald-200/80">
-                        {metric.label}
-                      </span>
-                      <span className="font-bold tabular-nums text-[#064E3B] dark:text-amber-300">
-                        {metric.val}%
-                      </span>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-[#064E3B]/10 dark:bg-emerald-300/15 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-[#D97706] dark:bg-amber-400"
-                        style={{ width: `${metric.val}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Dual Qari vs Recorded Contour Preview + Word Matrix */}
-              <div className="rounded-xl bg-[#064E3B]/[0.03] dark:bg-[#041D17]/80 border border-[#064E3B]/10 dark:border-emerald-300/15 p-3 space-y-2">
-                <div className="flex items-center justify-between text-[10.5px] font-semibold text-[#404944] dark:text-emerald-200/75">
-                  <span className="text-[#064E3B] dark:text-emerald-300">● Reference Qārī Contour</span>
-                  <span className="text-[#D97706] dark:text-amber-300">● Your Voice Cadence</span>
-                </div>
-                <svg viewBox="0 0 260 54" className="w-full h-12" aria-hidden="true">
-                  <path
-                    d="M 4 38 C 40 12, 80 42, 130 18 C 180 6, 220 36, 256 20"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    className="text-[#064E3B] dark:text-emerald-400"
-                  />
-                  <path
-                    d={`M 4 40 C 42 ${voiceCheckResult.passed ? 16 : 30}, 84 44, 130 ${voiceCheckResult.passed ? 20 : 32} C 178 ${voiceCheckResult.passed ? 10 : 28}, 220 38, 256 22`}
-                    fill="none"
-                    stroke="#D97706"
-                    strokeWidth="2"
-                    strokeDasharray="4 2"
-                  />
-                </svg>
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {activeQuestion.ayah.words.slice(0, 5).map((w, idx) => {
-                    const displayW = getWordDisplayArabic(
-                      activeQuestion.ayah,
-                      w,
-                      riwayah,
-                      maghrebiOrthography
-                    );
-                    if (!displayW) return null;
-                    return (
-                      <span
-                        key={w.id}
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
-                          w.tajweed
-                            ? 'border-[#D97706]/35 bg-[#D97706]/10 text-[#904D00] dark:text-amber-200'
-                            : 'border-[#064E3B]/15 bg-white dark:bg-[#0A2921] text-[#064E3B] dark:text-emerald-200'
-                        }`}
-                      >
-                        <span dir="rtl" className="font-quran-amiri text-xs mr-1">
-                          {displayW}
-                        </span>
-                        {w.tajweed ? 'Check' : idx === 0 ? 'Active' : 'Clear'}
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
-            </section>
-          )}
-
           {/* Tajweed Correction & Qārī Guidance Drawer */}
-          {(isChecked || (drillMode === 'voice-tartil' && voiceCheckResult)) && (
+          {(isChecked) && (
             <section className="rounded-2xl border border-[#D97706]/35 dark:border-amber-400/35 bg-white dark:bg-[#0A2921] p-5 ayah-card-resting space-y-4">
               <div className="flex items-start justify-between gap-2 pb-3 border-b border-[#064E3B]/10 dark:border-emerald-300/12">
                 <div>
@@ -2126,19 +1853,19 @@ export const HifzQuizView: React.FC<HifzQuizViewProps> = ({
                     Tajweed Correction &amp; Qārī Guidance
                   </p>
                   <p className="text-xs text-[#404944] dark:text-emerald-200/80">
-                    {chosenOption?.isCorrect || voiceCheckResult?.passed || drillMode === 'blind-recall'
+                    {chosenOption?.isCorrect || drillMode === 'blind-recall'
                       ? `Masha'Allah, Ayah ${activeQuestion.ayah.verseKey} is anchored.`
                       : `Compare ${activeQuestion.ayah.verseKey} with selection (${chosenOption?.sourceVerseKey ?? ''})`}
                   </p>
                 </div>
                 <span
                   className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${
-                    chosenOption?.isCorrect || voiceCheckResult?.passed || drillMode === 'blind-recall'
+                    chosenOption?.isCorrect || drillMode === 'blind-recall'
                       ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                       : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
                   }`}
                 >
-                  {chosenOption?.isCorrect || voiceCheckResult?.passed || drillMode === 'blind-recall'
+                  {chosenOption?.isCorrect || drillMode === 'blind-recall'
                     ? 'Verified'
                     : 'Review Jump'}
                 </span>
@@ -2251,7 +1978,7 @@ export const HifzQuizView: React.FC<HifzQuizViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <div className="text-[11px] text-[#404944] dark:text-emerald-200/80">
                   <span className="font-bold text-[#022C22] dark:text-[#E6FFF4]">
-                    {chosenOption?.isCorrect || voiceCheckResult?.passed
+                    {chosenOption?.isCorrect
                       ? 'Next Review: 3 Days'
                       : 'Next Review: Today (Priority)'}
                   </span>

@@ -25,7 +25,6 @@ import { getAyahDisplayArabic, getWordDisplayArabic } from '../data/qiraatData';
 import { Ayah, Reciter, RiwayahId, Surah, TajweedRuleType } from '../types/quran';
 import {
   MicAcousticSample,
-  SpokenVerificationResult,
   TartilGradeReport,
   buildReferencePitchContour,
   detectPitchHz,
@@ -88,45 +87,6 @@ function buildSmoothSvgPath(values: number[], width = 500, height = 120): string
   return d;
 }
 
-async function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      const res = typeof reader.result === 'string' ? reader.result : '';
-      const commaIdx = res.indexOf(',');
-      resolve(commaIdx >= 0 ? res.slice(commaIdx + 1) : res);
-    };
-    reader.onerror = () => reject(reader.error ?? new Error('Read failed'));
-    reader.readAsDataURL(blob);
-  });
-}
-
-async function verifySpokenAudio(
-  blob: Blob,
-  expectedArabic: string,
-  words: string[]
-): Promise<SpokenVerificationResult | null> {
-  try {
-    if (blob.size < 400) return null;
-    const audioBase64 = await blobToBase64(blob);
-    const res = await fetch('/api/grade-recitation', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        audioBase64,
-        mimeType: blob.type || 'audio/webm',
-        expectedArabic,
-        words,
-      }),
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as SpokenVerificationResult;
-  } catch {
-    return null;
-  }
-}
-
-
 export const TajweedStudioView: React.FC<TajweedStudioViewProps> = ({
   reciter,
   surahs = FEATURED_SURAHS,
@@ -148,7 +108,7 @@ export const TajweedStudioView: React.FC<TajweedStudioViewProps> = ({
     TAJWEED_RULES.find((r) => r.type === selectedRuleType) ?? TAJWEED_RULES[0];
   const activeStyle = TAJWEED_STYLE_MAP[activeRule.type];
 
-  // Voice Tone Grader verse target (defaults to Al-Fatiha 1:2)
+  // Voice Practice verse target (defaults to Al-Fatiha 1:2)
   const [graderSurahId, setGraderSurahId] = useState<number>(
     initialGraderTarget?.surahId ?? 1
   );
@@ -215,7 +175,6 @@ export const TajweedStudioView: React.FC<TajweedStudioViewProps> = ({
   const evaluationSeqRef = useRef(0);
   const [analysis, setAnalysis] = useState<AcousticAnalysis | null>(null);
   const [gradeReport, setGradeReport] = useState<TartilGradeReport | null>(null);
-  const [focusedWordIdx, setFocusedWordIdx] = useState<number | null>(null);
 
   const cleanupRecordingHardware = useCallback(() => {
     if (meterTimerRef.current !== null) {
@@ -261,7 +220,6 @@ export const TajweedStudioView: React.FC<TajweedStudioViewProps> = ({
     setMicError(null);
     setAnalysis(null);
     setGradeReport(null);
-    setFocusedWordIdx(null);
     if (
       mediaRecorderRef.current &&
       mediaRecorderRef.current.state !== 'inactive'
@@ -496,18 +454,6 @@ export const TajweedStudioView: React.FC<TajweedStudioViewProps> = ({
         void (async () => {
           try {
             if (modeAtStop === 'grader' && targetAyah) {
-              const verification =
-                voicedSec >= 0.4 && capturedPeakRms >= 0.015
-                  ? await verifySpokenAudio(
-                      blob,
-                      getAyahDisplayArabic(targetAyah, activeRiwayah, maghrebiOrthography),
-                      targetAyah.words
-                        .map((w) =>
-                          getWordDisplayArabic(targetAyah, w, activeRiwayah, maghrebiOrthography)
-                        )
-                        .filter(Boolean)
-                    )
-                  : null;
               if (evaluationSeqRef.current !== seq) return;
               setGradeReport(
                 evaluateTartilRecitation(
@@ -517,21 +463,10 @@ export const TajweedStudioView: React.FC<TajweedStudioViewProps> = ({
                   totalSec,
                   voicedSec,
                   capturedPeakRms,
-                  verification
+                  null
                 )
               );
             } else {
-              const exampleWords = targetRule.exampleArabic
-                .split(/\s+/)
-                .filter(Boolean);
-              const verification =
-                voicedSec >= 0.35 && capturedPeakRms >= 0.015
-                  ? await verifySpokenAudio(
-                      blob,
-                      targetRule.exampleArabic,
-                      exampleWords
-                    )
-                  : null;
               if (evaluationSeqRef.current !== seq) return;
               setAnalysis(
                 buildRuleFeedback(
@@ -539,7 +474,7 @@ export const TajweedStudioView: React.FC<TajweedStudioViewProps> = ({
                   voicedSec,
                   totalSec,
                   capturedPeakRms,
-                  verification
+                  null
                 )
               );
             }
@@ -563,7 +498,7 @@ export const TajweedStudioView: React.FC<TajweedStudioViewProps> = ({
       const name = err instanceof Error ? err.name : '';
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
         setMicError(
-          'Microphone permission was denied. Allow microphone access in your browser settings to test your pronunciation.'
+          'Microphone permission was denied. Allow microphone access in your browser settings to practice on this device.'
         );
       } else if (name === 'NotFoundError') {
         setMicError('No microphone device was found on this system.');
@@ -711,7 +646,7 @@ export const TajweedStudioView: React.FC<TajweedStudioViewProps> = ({
             Tajweed &amp; Voice Grading Studio
           </h1>
           <p className="text-sm text-[#404944] dark:text-emerald-200/80 max-w-2xl">
-            Master classical Quranic phonetics, compare your live vocal pitch contour against {reciter.name}, and measure Makhraj &amp; Madd precision.
+            Compare pitch and timing on this device. Your recording is not uploaded, and this tool does not verify pronunciation or Tajweed.
           </p>
         </div>
 
@@ -892,12 +827,12 @@ export const TajweedStudioView: React.FC<TajweedStudioViewProps> = ({
                   <strong>Articulation cue:</strong> {activeRule.exampleFocus}
                 </p>
 
-                {/* Pronunciation Self-Test Panel */}
+                {/* Listen and Repeat Panel */}
                 <div className="mt-4 rounded-2xl border border-[#064E3B]/12 dark:border-emerald-300/18 bg-[#FBFBFA] dark:bg-[#041D17]/80 p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <p className="text-xs font-bold text-[#022C22] dark:text-[#E6FFF4]">
-                        Pronunciation Self-Test
+                        Listen and Repeat
                       </p>
                       <p className="text-[11px] text-[#404944] dark:text-emerald-200/75">
                         Record the phrase aloud, then compare with {reciter.name}
@@ -948,7 +883,7 @@ export const TajweedStudioView: React.FC<TajweedStudioViewProps> = ({
                             <Mic className="w-4 h-4 text-[#D97706] dark:text-amber-300" />
                           )}
                           <span>
-                            {userAudioUrl ? 'Record Again' : 'Test Pronunciation'}
+                            {userAudioUrl ? 'Record Again' : 'Record Practice'}
                           </span>
                         </>
                       )}
@@ -1004,7 +939,7 @@ export const TajweedStudioView: React.FC<TajweedStudioViewProps> = ({
                   {isEvaluating && !isRecording && (
                     <div className="rounded-xl border border-[#064E3B]/15 bg-[#064E3B]/[0.04] dark:bg-emerald-400/10 px-3.5 py-2.5 text-xs font-medium text-[#0F766E] dark:text-emerald-200 flex items-center gap-2">
                       <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                      <span>Verifying Arabic pronunciation...</span>
+                      <span>Measuring timing on this device…</span>
                     </div>
                   )}
 
@@ -1016,7 +951,7 @@ export const TajweedStudioView: React.FC<TajweedStudioViewProps> = ({
                           : 'border-[#D97706]/35 bg-[#D97706]/8 text-[#022C22] dark:text-amber-100'
                       }`}
                     >
-                      {analysis.summary}
+                      {`Voice detected for ${analysis.voicedSec.toFixed(1)} seconds. Compare your recording with the example; pronunciation was not verified.`}
                     </div>
                   )}
                 </div>
@@ -1117,7 +1052,7 @@ export const TajweedStudioView: React.FC<TajweedStudioViewProps> = ({
                       Surah {graderSurah.nameSimple} · Ayah {graderAyah.verseKey}
                     </h2>
                     <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#D97706]/15 text-[#904D00] dark:bg-amber-400/20 dark:text-amber-300">
-                      Qārī Tartil Grader
+                      Recitation Practice
                     </span>
                   </div>
                   <p className="text-xs italic text-[#0F766E] dark:text-emerald-300 truncate">
@@ -1184,113 +1119,21 @@ export const TajweedStudioView: React.FC<TajweedStudioViewProps> = ({
                       </p>
                     </div>
                   ) : gradeReport ? (
-                    <>
-                      <div className="flex flex-col sm:flex-row lg:flex-col items-center gap-4 pt-2">
-                        <div className="relative flex items-center justify-center shrink-0">
-                          <svg
-                            className="w-36 h-36 -rotate-90"
-                            viewBox="0 0 120 120"
-                            aria-hidden="true"
-                          >
-                            <circle
-                              cx="60"
-                              cy="60"
-                              r="50"
-                              fill="none"
-                              strokeWidth="9"
-                              className="stroke-[#064E3B]/10 dark:stroke-emerald-300/15"
-                            />
-                            <circle
-                              cx="60"
-                              cy="60"
-                              r="50"
-                              fill="none"
-                              strokeWidth="9"
-                              strokeLinecap="round"
-                              strokeDasharray={314.16}
-                              strokeDashoffset={
-                                314.16 * (1 - gradeReport.overallScore / 100)
-                              }
-                              className="stroke-[#D97706] dark:stroke-amber-400 transition-all duration-500"
-                            />
-                          </svg>
-                          <div className="absolute flex flex-col items-center text-center">
-                            <span className="text-3xl font-extrabold tabular-nums text-[#022C22] dark:text-[#E6FFF4]">
-                              {gradeReport.overallScore}%
-                            </span>
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#404944] dark:text-emerald-200/75">
-                              Tartil Grade
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="text-center space-y-1">
-                          <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#D97706] dark:text-amber-300">
-                            <Award className="w-4 h-4" />
-                            <span>Acoustic Match Report</span>
-                          </div>
-                          <h3 className="text-lg font-bold text-[#022C22] dark:text-white flex items-center justify-center gap-2 flex-wrap">
-                            <span>{gradeReport.ratingLabel}</span>
-                            <span dir="rtl" className="font-quran-amiri text-xl text-[#D97706] dark:text-amber-300">
-                              {gradeReport.ratingArabic}
-                            </span>
-                          </h3>
-                          <p className="text-xs text-[#404944] dark:text-emerald-200/80 leading-relaxed">
-                            {gradeReport.summary}
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* 4 Sub-metrics Grid */}
-                      <div className="grid grid-cols-2 gap-2.5 pt-2">
-                        {[
-                          {
-                            label: 'Pitch & Cadence',
-                            score: gradeReport.pitchScore,
-                          },
-                          {
-                            label: 'Makhraj Clarity',
-                            score: gradeReport.makhrajScore,
-                          },
-                          {
-                            label: 'Madd & Ghunnah',
-                            score: gradeReport.maddScore,
-                          },
-                          {
-                            label: 'Breath & Waqf',
-                            score: gradeReport.breathScore,
-                          },
-                        ].map((m) => (
-                          <div
-                            key={m.label}
-                            className="rounded-xl bg-[#F5FFFA] dark:bg-[#041D17] border border-[#064E3B]/10 dark:border-emerald-300/15 p-3 space-y-1.5"
-                          >
-                            <div className="flex items-center justify-between text-[11px]">
-                              <span className="text-[#404944] dark:text-emerald-200/80 truncate">
-                                {m.label}
-                              </span>
-                              <span className="font-bold text-[#022C22] dark:text-amber-300 tabular-nums">
-                                {m.score}%
-                              </span>
-                            </div>
-                            <div className="h-1.5 w-full rounded-full bg-[#064E3B]/10 dark:bg-emerald-300/15 overflow-hidden">
-                              <div
-                                className="h-full rounded-full bg-[#064E3B] dark:bg-emerald-400 transition-all duration-300"
-                                style={{ width: `${m.score}%` }}
-                              />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </>
+                    <div role="status" className="rounded-xl border border-[#064E3B]/20 p-4 space-y-2 text-xs">
+                      <p className="font-semibold">On-device acoustic measurements</p>
+                      <p>Voice detected for {gradeReport.voicedSec.toFixed(1)} seconds out of {gradeReport.totalSec.toFixed(1)} seconds.
+                        {gradeReport.avgPitchHz > 0 ? ` Average pitch: ${Math.round(gradeReport.avgPitchHz)} Hz.` : ''}
+                      </p>
+                      <p>Words and pronunciation were not verified. Replay your recording and compare with the reference.</p>
+                    </div>
                   ) : (
                     <div className="rounded-2xl bg-[#F5FFFA] dark:bg-[#041D17] border border-[#064E3B]/10 dark:border-emerald-300/15 p-5 text-center space-y-2">
                       <Sparkles className="w-6 h-6 text-[#D97706] dark:text-amber-300 mx-auto" />
                       <p className="text-sm font-bold text-[#022C22] dark:text-[#E6FFF4]">
-                        Ready to Grade Ayah {graderAyah.verseKey}
+                        Ready to Record Ayah {graderAyah.verseKey}
                       </p>
                       <p className="text-xs text-[#404944] dark:text-emerald-200/80 leading-relaxed">
-                        Listen to {reciter.name} once if needed, then tap Recite &amp; Grade below. Real pitch (Hz), sustain, and articulation cadence are measured live from your microphone.
+                        Listen to {reciter.name} once if needed, then tap Record Recitation below. Real pitch (Hz), sustain, and articulation cadence are measured live from your microphone.
                       </p>
                     </div>
                   )}
@@ -1332,7 +1175,7 @@ export const TajweedStudioView: React.FC<TajweedStudioViewProps> = ({
                       ) : isRecording ? (
                         <>
                           <Square className="w-4 h-4 fill-current" />
-                          <span>Finish &amp; Compute Tartil Grade</span>
+                          <span>Finish Recording</span>
                         </>
                       ) : (
                         <>
@@ -1340,7 +1183,7 @@ export const TajweedStudioView: React.FC<TajweedStudioViewProps> = ({
                           <span>
                             {gradeReport
                               ? 'Re-record Ayah (Aim Higher)'
-                              : 'Recite Ayah & Grade Tartil'}
+                              : 'Record Ayah'}
                           </span>
                         </>
                       )}
@@ -1572,120 +1415,6 @@ export const TajweedStudioView: React.FC<TajweedStudioViewProps> = ({
                   )}
                 </section>
 
-                {/* Word-by-Word Scorecards + Qārī Acoustic Guidance */}
-                {gradeReport && (
-                  <section className="space-y-3">
-                    <div className="flex items-center justify-between px-1">
-                      <h3 className="text-sm font-bold text-[#022C22] dark:text-[#E6FFF4]">
-                        Word-by-Word Makhraj &amp; Pitch Breakdown
-                      </h3>
-                      <span className="text-xs text-[#404944] dark:text-emerald-200/75">
-                        {gradeReport.wordEvaluations.length} Words
-                      </span>
-                    </div>
-
-                    <div className="space-y-2.5">
-                      {gradeReport.wordEvaluations.map((ev) => {
-                        const isFocused = focusedWordIdx === ev.index;
-                        return (
-                          <div
-                            key={ev.word.id}
-                            onClick={() =>
-                              setFocusedWordIdx(isFocused ? null : ev.index)
-                            }
-                            className={`rounded-2xl border p-4 transition-all cursor-pointer bg-white dark:bg-[#0A2921] ${
-                              ev.needsAttention
-                                ? 'border-[#D97706]/50 dark:border-amber-400/50'
-                                : 'border-[#064E3B]/10 dark:border-emerald-300/15'
-                            }`}
-                          >
-                            <div className="flex items-start justify-between gap-3">
-                              <div className="flex items-center gap-3 min-w-0">
-                                <span
-                                  className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
-                                    ev.needsAttention
-                                      ? 'bg-[#D97706]/15 text-[#904D00] dark:bg-amber-400/20 dark:text-amber-300'
-                                      : 'bg-[#064E3B]/10 text-[#064E3B] dark:bg-emerald-400/15 dark:text-emerald-200'
-                                  }`}
-                                >
-                                  {ev.index + 1}
-                                </span>
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <span
-                                      dir="rtl"
-                                      className="font-quran-amiri text-2xl font-bold text-[#003527] dark:text-amber-200"
-                                    >
-                                      {getWordDisplayArabic(
-                                        graderAyah,
-                                        ev.word,
-                                        activeRiwayah,
-                                        maghrebiOrthography
-                                      ) || ev.word.arabic}
-                                    </span>
-                                    <span className="text-xs text-[#0F766E] dark:text-emerald-300 font-medium">
-                                      /{ev.word.transliteration}/
-                                    </span>
-                                    <span className="text-[11px] text-[#404944] dark:text-emerald-200/75">
-                                      ({ev.startSec}s – {ev.endSec}s)
-                                    </span>
-                                  </div>
-                                  <p className="text-[11px] font-medium text-[#404944] dark:text-emerald-200/80">
-                                    {ev.ruleLabel}
-                                  </p>
-                                </div>
-                              </div>
-
-                              <div className="text-right shrink-0">
-                                <span
-                                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold tabular-nums ${
-                                    ev.needsAttention
-                                      ? 'bg-[#D97706]/15 text-[#904D00] dark:bg-amber-400/20 dark:text-amber-300'
-                                      : 'bg-emerald-500/15 text-[#064E3B] dark:text-emerald-300'
-                                  }`}
-                                >
-                                  {ev.needsAttention ? (
-                                    <AlertCircle className="w-3.5 h-3.5" />
-                                  ) : (
-                                    <CheckCircle2 className="w-3.5 h-3.5" />
-                                  )}
-                                  {ev.score}%
-                                </span>
-                                <p className="text-[10px] font-semibold text-[#404944] dark:text-emerald-200/70 mt-0.5">
-                                  {ev.statusLabel}
-                                </p>
-                              </div>
-                            </div>
-
-                            <p className="mt-2.5 pt-2.5 border-t border-[#064E3B]/8 dark:border-emerald-300/12 text-xs text-[#404944] dark:text-emerald-100/85 leading-relaxed">
-                              {ev.feedback}
-                            </p>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {/* Qārī Stylistic Nuance Guidance Card (Zero "AI") */}
-                    <div className="rounded-2xl border border-[#064E3B]/12 dark:border-emerald-300/18 bg-[#F5FFFA] dark:bg-[#041D17] p-5 space-y-2.5">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-9 h-9 rounded-xl bg-[#064E3B] text-[#FEF3C7] dark:bg-emerald-500 dark:text-[#022C22] flex items-center justify-center shrink-0">
-                          <Wind className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <h4 className="text-sm font-bold text-[#022C22] dark:text-[#E6FFF4]">
-                            {reciter.name} · Qārī Stylistic Guidance
-                          </h4>
-                          <p className="text-[11px] text-[#0F766E] dark:text-emerald-300">
-                            Master reciter Tartil acoustic note
-                          </p>
-                        </div>
-                      </div>
-                      <p className="text-xs leading-relaxed text-[#404944] dark:text-emerald-100/85">
-                        {gradeReport.stylisticTip}
-                      </p>
-                    </div>
-                  </section>
-                )}
               </div>
             </div>
           </div>
