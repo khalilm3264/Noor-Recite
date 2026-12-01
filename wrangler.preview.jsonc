@@ -1,0 +1,12 @@
+// For the Cloudflare Preview command only; production's default deploy does not read this file.
+// Preview command: npm run build && npx --yes wrangler@4.170.0 preview --config wrangler.preview.jsonc --ignore-base-config
+// This only previews the Vite reader. The Express API requires separate staging.
+{
+  "name": "noor-recite",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  },
+  "previews": {}
+}
