@@ -2577,10 +2577,22 @@ export async function fetchSurahWarshOverlay(
   return overlay;
 }
 
+// Require every verse in chapter order before reading, caching, or saving audio.
+export function isCompleteSurah(surah: Surah, entry: SurahDirectoryEntry): boolean {
+  return surah.id === entry.id &&
+    Array.isArray(surah.ayahs) &&
+    surah.ayahs.length === entry.totalAyahs &&
+    surah.ayahs.every((ayah, index) =>
+      ayah?.number === index + 1 &&
+      ayah.verseKey === `${entry.id}:${index + 1}` &&
+      typeof ayah.arabic === 'string' && ayah.arabic.trim().length > 0
+    );
+}
+
 export async function fetchSurahFromApi(entry: SurahDirectoryEntry): Promise<Surah> {
   const cacheKey = `https://noor-recite.local/surah/v3/${entry.id}`;
   const cachedSurah = await readDataCache<Surah>(cacheKey);
-  if (cachedSurah && Array.isArray(cachedSurah.ayahs) && cachedSurah.ayahs.length > 0) {
+  if (cachedSurah && isCompleteSurah(cachedSurah, entry)) {
     return cachedSurah;
   }
 
@@ -2600,7 +2612,10 @@ export async function fetchSurahFromApi(entry: SurahDirectoryEntry): Promise<Sur
           Array.from({ length: totalPages - 1 }, (_, i) =>
             fetch(
               `https://api.quran.com/api/v4/verses/by_chapter/${entry.id}?words=true&translations=${TRANSLATION_RESOURCE_IDS.en}&word_fields=text_uthmani&per_page=50&page=${i + 2}`
-            ).then((r) => (r.ok ? r.json() : { verses: [] }))
+            ).then((r) => {
+              if (!r.ok) throw new Error('Could not load a Quran.com chapter page.');
+              return r.json();
+            })
           )
         );
         for (const pageJson of restPages) {
@@ -2610,7 +2625,7 @@ export async function fetchSurahFromApi(entry: SurahDirectoryEntry): Promise<Sur
         }
       }
 
-      if (allVerses.length > 0) {
+      if (allVerses.length === entry.totalAyahs) {
         const ayahs = allVerses.map((v) => {
           const wordItems = (v.words || []).filter(
             (w) => w.char_type_name === 'word'
@@ -2665,8 +2680,10 @@ export async function fetchSurahFromApi(entry: SurahDirectoryEntry): Promise<Sur
           featured: entry.featured,
           ayahs,
         };
-        void writeDataCache(cacheKey, builtSurah);
-        return builtSurah;
+        if (isCompleteSurah(builtSurah, entry)) {
+          await writeDataCache(cacheKey, builtSurah);
+          return builtSurah;
+        }
       }
     }
   } catch {
@@ -2690,15 +2707,22 @@ export async function fetchSurahFromApi(entry: SurahDirectoryEntry): Promise<Sur
   const trAyahs = trEdition.ayahs || [];
   const bismillahPrefix = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ ';
 
-  const ayahs = arAyahs.map((arItem: { numberInSurah: number; text: string; juz: number }, idx: number) => {
+  // The backup returns separate editions; associate text by verse number,
+  // not array index, so a gap in a translation cannot shift later verses.
+  const editionByNumber = (verses: Array<{numberInSurah: number; text: string}>) =>
+    new Map(verses.map((verse) => [verse.numberInSurah, verse.text]));
+  const englishByNumber = editionByNumber(enAyahs);
+  const transliterationByNumber = editionByNumber(trAyahs);
+
+  const ayahs = arAyahs.map((arItem: { numberInSurah: number; text: string; juz: number }) => {
     const num = arItem.numberInSurah;
     let rawArabic = arItem.text;
     if (num === 1 && entry.id !== 1 && entry.id !== 9 && rawArabic.startsWith(bismillahPrefix)) {
       rawArabic = rawArabic.slice(bismillahPrefix.length).trim();
     }
     const tokens = rawArabic.split(/\s+/).filter(Boolean);
-    const enText = enAyahs[idx]?.text || '';
-    const trText = trAyahs[idx]?.text || '';
+    const enText = englishByNumber.get(num) || '';
+    const trText = transliterationByNumber.get(num) || '';
     const trTokens = trText.split(/\s+/).filter(Boolean);
 
     const words: WordToken[] = tokens.map((w: string, wIdx: number) => ({
@@ -2735,6 +2759,9 @@ export async function fetchSurahFromApi(entry: SurahDirectoryEntry): Promise<Sur
     featured: entry.featured,
     ayahs,
   };
+  if (!isCompleteSurah(builtSurah, entry)) {
+    throw new Error('The Quran text services did not return a complete surah.');
+  }
   await writeDataCache(cacheKey, builtSurah);
   return builtSurah;
 }

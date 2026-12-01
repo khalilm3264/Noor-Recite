@@ -36,6 +36,7 @@ import {
   fetchSurahWarshOverlay,
   getEveryAyahUrl,
   getOpenerAudioUrl,
+  isCompleteSurah,
 } from './data/quranData';
 import { QuranTopicCollection } from './data/topicsData';
 import {
@@ -1179,6 +1180,11 @@ export default function App() {
     if (offlinePackRef.current) return;
     if (!('serviceWorker' in navigator) || !('caches' in window)) {
       setOfflinePackStatus('Offline audio storage is unavailable in this browser.');
+      return;
+    }
+    const entry = SURAH_DIRECTORY.find((surah) => surah.id === activeSurah.id);
+    if (!entry || !isCompleteSurah(activeSurah, entry)) {
+      setOfflinePackStatus('Could not save offline audio because the surah is incomplete. Reload the surah and retry.');
       return;
     }
     const controller = new AbortController();
