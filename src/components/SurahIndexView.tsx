@@ -1,7 +1,24 @@
 import React, { useMemo, useState } from 'react';
-import { Search, ArrowRight, Loader2, Bookmark, Sparkles, Clock, Compass, Calendar, Heart } from 'lucide-react';
+import {
+  Search,
+  ArrowLeft,
+  ArrowRight,
+  Loader2,
+  Bookmark,
+  Sparkles,
+  Clock,
+  Compass,
+  Calendar,
+  Heart,
+  CornerDownLeft,
+} from 'lucide-react';
 import { AppScreen, BookmarkItem, HifzWeakWord, SurahDirectoryEntry } from '../types/quran';
 import { RecitationHistoryEntry } from '../utils/recitationHistory';
+import {
+  filterSurahDirectory,
+  parseQuranJumpQuery,
+  surahTouchesJuz,
+} from '../utils/surahSearch';
 import { RubElHizbBadge } from './RubElHizbIcon';
 
 interface SurahIndexViewProps {
@@ -12,7 +29,8 @@ interface SurahIndexViewProps {
   bookmarks?: BookmarkItem[];
   weakWords?: HifzWeakWord[];
   recitationHistory?: RecitationHistoryEntry[];
-  onOpenSurah: (entry: SurahDirectoryEntry) => void;
+  onOpenSurah: (entry: SurahDirectoryEntry, ayahNumber?: number) => void;
+  onBackToReader?: () => void;
   onNavigateHub?: (screen: AppScreen) => void;
 }
 
@@ -27,10 +45,12 @@ export const SurahIndexView: React.FC<SurahIndexViewProps> = ({
   weakWords = [],
   recitationHistory = [],
   onOpenSurah,
+  onBackToReader,
   onNavigateHub,
 }) => {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<IndexFilter>('all');
+  const [selectedJuz, setSelectedJuz] = useState<number>(0);
 
   const savedSurahIds = useMemo(() => {
     const ids = new Set<number>();
@@ -48,22 +68,26 @@ export const SurahIndexView: React.FC<SurahIndexViewProps> = ({
     return map;
   }, [recitationHistory]);
 
+  const parsedJump = useMemo(
+    () => (query.trim() ? parseQuranJumpQuery(query, directory) : null),
+    [directory, query]
+  );
+
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const list = directory.filter((item) => {
+    const baseList = query.trim()
+      ? filterSurahDirectory(directory, query)
+      : directory;
+
+    const list = baseList.filter((item) => {
+      if (selectedJuz > 0 && !surahTouchesJuz(directory, item, selectedJuz)) {
+        return false;
+      }
       if (filter === 'featured' && !item.featured) return false;
       if (filter === 'Meccan' && item.revelationPlace !== 'Meccan') return false;
       if (filter === 'Medinan' && item.revelationPlace !== 'Medinan') return false;
       if (filter === 'saved' && !savedSurahIds.has(item.id)) return false;
       if (filter === 'recent' && !recentSurahOrder.has(item.id)) return false;
-      if (!q) return true;
-      return (
-        item.nameSimple.toLowerCase().includes(q) ||
-        item.nameMeaning.toLowerCase().includes(q) ||
-        String(item.id).includes(q) ||
-        `juz ${item.juz}`.includes(q) ||
-        item.nameArabic.includes(q)
-      );
+      return true;
     });
 
     if (filter === 'recent') {
@@ -75,41 +99,54 @@ export const SurahIndexView: React.FC<SurahIndexViewProps> = ({
       return [...list].sort((a, b) => a.juz - b.juz || a.id - b.id);
     }
     return list;
-  }, [directory, filter, query, savedSurahIds, recentSurahOrder]);
+  }, [directory, filter, query, selectedJuz, savedSurahIds, recentSurahOrder]);
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-28 space-y-6">
-      {onNavigateHub && (
-        <div
-          role="navigation"
-          aria-label="Qur'an Discovery Hub"
-          className="inline-flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-[#064E3B]/[0.06] dark:bg-[#0A2921] border border-[#064E3B]/10 dark:border-emerald-300/15"
-        >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {onBackToReader && (
           <button
             type="button"
-            className="min-h-[36px] px-3.5 rounded-xl bg-[#064E3B] text-white dark:bg-emerald-500 dark:text-[#022C22] text-xs font-bold inline-flex items-center gap-1.5 shadow-xs"
+            onClick={onBackToReader}
+            className="min-h-[38px] px-3.5 rounded-xl border border-[#064E3B]/15 dark:border-emerald-300/20 bg-white dark:bg-[#0A2921] text-xs font-bold text-[#064E3B] dark:text-emerald-200 hover:bg-[#064E3B]/6 inline-flex items-center gap-1.5"
           >
-            <Compass className="w-3.5 h-3.5" />
-            <span>114 Surahs &amp; Juz</span>
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Reader</span>
           </button>
-          <button
-            type="button"
-            onClick={() => onNavigateHub('khatmah')}
-            className="min-h-[36px] px-3.5 rounded-xl text-[#404944] hover:text-[#022C22] dark:text-emerald-200/80 dark:hover:text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+        )}
+
+        {onNavigateHub && (
+          <div
+            role="navigation"
+            aria-label="Qur'an Discovery Hub"
+            className="inline-flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-[#064E3B]/[0.06] dark:bg-[#0A2921] border border-[#064E3B]/10 dark:border-emerald-300/15"
           >
-            <Calendar className="w-3.5 h-3.5" />
-            <span>Daily Khatmah Planner</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigateHub('topics')}
-            className="min-h-[36px] px-3.5 rounded-xl text-[#404944] hover:text-[#022C22] dark:text-emerald-200/80 dark:hover:text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
-          >
-            <Heart className="w-3.5 h-3.5" />
-            <span>Thematic Topics &amp; Heart</span>
-          </button>
-        </div>
-      )}
+            <button
+              type="button"
+              className="min-h-[36px] px-3.5 rounded-xl bg-[#064E3B] text-white dark:bg-emerald-500 dark:text-[#022C22] text-xs font-bold inline-flex items-center gap-1.5 shadow-xs"
+            >
+              <Compass className="w-3.5 h-3.5" />
+              <span>114 Surahs &amp; Juz</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateHub('khatmah')}
+              className="min-h-[36px] px-3.5 rounded-xl text-[#404944] hover:text-[#022C22] dark:text-emerald-200/80 dark:hover:text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+            >
+              <Calendar className="w-3.5 h-3.5" />
+              <span>Daily Khatmah Planner</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateHub('topics')}
+              className="min-h-[36px] px-3.5 rounded-xl text-[#404944] hover:text-[#022C22] dark:text-emerald-200/80 dark:hover:text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+            >
+              <Heart className="w-3.5 h-3.5" />
+              <span>Thematic Topics &amp; Heart</span>
+            </button>
+          </div>
+        )}
+      </div>
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -125,19 +162,61 @@ export const SurahIndexView: React.FC<SurahIndexViewProps> = ({
         </p>
       </div>
 
-      {/* Search + Segmented Filter Bar */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-[#707974] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search by Surah name, meaning, Juz, or 1–114..."
-            aria-label="Search Surahs"
-            className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-[#064E3B]/12 dark:border-emerald-300/18 bg-white dark:bg-[#0A2921] text-sm text-[#022C22] dark:text-[#E6FFF4] placeholder:text-[#707974] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
-          />
+      {/* Search + Juz Picker + Segmented Filter Bar */}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-[#707974] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  if (parsedJump) {
+                    onOpenSurah(parsedJump.surah, parsedJump.ayah);
+                  } else if (filtered.length > 0) {
+                    onOpenSurah(filtered[0], 1);
+                  }
+                }
+              }}
+              placeholder="Search Surah (Yasin, Kahf, 1–114), meaning, Juz 30, or jump (2:255)..."
+              aria-label="Search Surahs"
+              className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-[#064E3B]/12 dark:border-emerald-300/18 bg-white dark:bg-[#0A2921] text-sm text-[#022C22] dark:text-[#E6FFF4] placeholder:text-[#707974] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
+            />
+          </div>
+
+          <select
+            aria-label="Filter by Juz"
+            value={selectedJuz}
+            onChange={(e) => setSelectedJuz(Number(e.target.value))}
+            className="min-h-[44px] px-3 rounded-xl border border-[#064E3B]/12 dark:border-emerald-300/18 bg-white dark:bg-[#0A2921] text-xs sm:text-sm font-semibold text-[#022C22] dark:text-[#E6FFF4] focus:outline-none focus:ring-2 focus:ring-[#D97706] cursor-pointer"
+          >
+            <option value={0}>All 30 Juz</option>
+            {Array.from({ length: 30 }, (_, i) => i + 1).map((juzNum) => (
+              <option key={juzNum} value={juzNum}>
+                Juz {juzNum}
+              </option>
+            ))}
+          </select>
         </div>
+
+        {parsedJump && (
+          <button
+            type="button"
+            onClick={() => onOpenSurah(parsedJump.surah, parsedJump.ayah)}
+            className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#D97706]/14 hover:bg-[#D97706]/22 dark:bg-amber-400/18 dark:hover:bg-amber-400/25 border border-[#D97706]/40 dark:border-amber-400/40 text-left flex items-center justify-between gap-3 transition-colors"
+          >
+            <span className="text-xs sm:text-sm font-bold text-[#904D00] dark:text-amber-200">
+              Jump directly to {parsedJump.surah.id}. {parsedJump.surah.nameSimple} · Ayah{' '}
+              {parsedJump.ayah}
+            </span>
+            <span className="inline-flex items-center gap-1 text-xs font-bold text-[#904D00] dark:text-amber-200 shrink-0">
+              <CornerDownLeft className="w-3.5 h-3.5" />
+              <span>Open</span>
+            </span>
+          </button>
+        )}
 
         <div
           className="flex items-center gap-1 p-1 rounded-xl bg-[#064E3B]/[0.06] dark:bg-[#0A2921] border border-[#064E3B]/8 dark:border-emerald-300/12 overflow-x-auto no-scrollbar"
@@ -147,7 +226,7 @@ export const SurahIndexView: React.FC<SurahIndexViewProps> = ({
           {(
             [
               { id: 'all', label: `Surahs (${directory.length})` },
-              { id: 'juz', label: 'Juz (30)' },
+              { id: 'juz', label: 'Juz Order' },
               { id: 'saved', label: `Saved & Hifz (${savedSurahIds.size})` },
               { id: 'recent', label: `Recent (${recentSurahOrder.size})` },
               { id: 'featured', label: 'Full Tajweed' },

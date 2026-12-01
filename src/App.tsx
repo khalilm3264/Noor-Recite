@@ -84,18 +84,11 @@ import { DailyGoalReminderToast } from './components/DailyGoalReminderToast';
 import { AyahCard } from './components/AyahCard';
 import { FloatingPlayerDeck } from './components/FloatingPlayerDeck';
 import { LexiconDrawer } from './components/LexiconDrawer';
-
-
-
-
-
-
-
-
-
-
-
-
+import {
+  AYAHS_PER_PAGE,
+  getAyahPageForNumber,
+  getAyahPageSlice,
+} from './utils/surahSearch';
 import type { PdfExportScope } from './utils/pdfExport';
 import type { NoorDriveBackupPayload } from './utils/googleDriveApi';
 
@@ -961,6 +954,25 @@ export default function App() {
       activeSurah.ayahs.find((a) => a.number === activeAyahNumber) ??
       activeSurah.ayahs[0],
     [activeSurah, activeAyahNumber]
+  );
+
+  const [ayahPage, setAyahPage] = useState(0);
+  const [showAllAyahs, setShowAllAyahs] = useState(false);
+  const versesSectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setShowAllAyahs(false);
+  }, [activeSurah.id]);
+
+  useEffect(() => {
+    setAyahPage(
+      getAyahPageForNumber(activeAyah.number, activeSurah.ayahs.length)
+    );
+  }, [activeAyah.number, activeSurah.id, activeSurah.ayahs.length]);
+
+  const ayahPagination = useMemo(
+    () => getAyahPageSlice(activeSurah.ayahs, ayahPage, showAllAyahs),
+    [activeSurah.ayahs, ayahPage, showAllAyahs]
   );
 
   const inspectedAyah = useMemo(
@@ -2500,14 +2512,18 @@ export default function App() {
         setActiveScreen(targetScreen);
       }
       if (firstAyah.number > 1) {
+        const scrollToTarget = () => {
+          const el = document.getElementById(`ayah-${firstAyah.number}`);
+          if (el) {
+            scrollElementIntoSafeView(el, mainScrollRef.current, 'focus');
+          }
+        };
         window.requestAnimationFrame(() => {
           window.requestAnimationFrame(() => {
-            const el = document.getElementById(`ayah-${firstAyah.number}`);
-            if (el) {
-              scrollElementIntoSafeView(el, mainScrollRef.current, 'focus');
-            }
+            scrollToTarget();
           });
         });
+        window.setTimeout(scrollToTarget, 60);
       } else {
         mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
       }
@@ -2724,8 +2740,11 @@ export default function App() {
     [clearTransitionTimer, isPlaying]
   );
 
-  const handleOpenSurahFromDirectory = (entry: SurahDirectoryEntry) => {
-    void openOrHydrateSurah(entry, 1, false, 'reader');
+  const handleOpenSurahFromDirectory = (
+    entry: SurahDirectoryEntry,
+    ayahNumber = 1
+  ) => {
+    void openOrHydrateSurah(entry, ayahNumber, false, 'reader');
   };
 
   const handleTogglePlay = () => {
@@ -3621,13 +3640,25 @@ export default function App() {
       <main ref={mainScrollRef} className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-clip">
         {activeScreen === 'reader' && (
           <div className="max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-10 sm:pb-12">
-            {/* All 114 Surahs Quick Navigation Chips */}
+            {/* Surah Search, Direct Surah/Ayah Pickers & Quick Jump */}
             <div className="mb-5">
               <SurahChips
                 directory={SURAH_DIRECTORY}
                 activeSurahId={activeSurah.id}
+                activeAyahNumber={activeAyah.number}
+                totalAyahs={activeSurah.totalAyahs}
                 loadingSurahId={loadingSurahId}
                 onSelectSurah={handleOpenSurahFromDirectory}
+                onSelectAyah={(ayahNum) => {
+                  setAyahPage(
+                    getAyahPageForNumber(ayahNum, activeSurah.ayahs.length)
+                  );
+                  selectSurah(activeSurah.id, ayahNum, false, 'reader');
+                }}
+                onOpenAllSurahs={() => {
+                  setActiveScreen('surahs');
+                  mainScrollRef.current?.scrollTo({ top: 0 });
+                }}
               />
             </div>
 
@@ -3709,8 +3740,96 @@ export default function App() {
                   }}
                 />
 
-                <div className="space-y-4">
-                  {activeSurah.ayahs.map((ayah) => {
+                <div ref={versesSectionRef} className="space-y-4">
+                  {ayahPagination.isPaginated && (
+                    <div className="rounded-2xl border border-[#064E3B]/12 dark:border-emerald-300/15 bg-white/95 dark:bg-[#0A2921]/95 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#022C22] dark:text-[#E6FFF4] tabular-nums">
+                        {showAllAyahs
+                          ? `Showing all ${activeSurah.ayahs.length} verses`
+                          : `Verses ${ayahPagination.startAyah}–${ayahPagination.endAyah} of ${activeSurah.ayahs.length}`}
+                      </span>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {!showAllAyahs && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={ayahPagination.safePageIndex === 0}
+                              onClick={() => {
+                                setAyahPage((p) => Math.max(0, p - 1));
+                                versesSectionRef.current?.scrollIntoView({
+                                  behavior: 'smooth',
+                                  block: 'start',
+                                });
+                              }}
+                              className="min-h-[34px] px-2.5 rounded-lg border border-[#064E3B]/15 dark:border-emerald-300/20 text-xs font-semibold text-[#022C22] dark:text-[#E6FFF4] hover:bg-[#064E3B]/6 disabled:opacity-40"
+                            >
+                              ← Prev
+                            </button>
+
+                            <select
+                              aria-label="Select verse range"
+                              value={ayahPagination.safePageIndex}
+                              onChange={(e) => {
+                                setAyahPage(Number(e.target.value));
+                                versesSectionRef.current?.scrollIntoView({
+                                  behavior: 'smooth',
+                                  block: 'start',
+                                });
+                              }}
+                              className="min-h-[34px] px-2.5 rounded-lg border border-[#064E3B]/15 dark:border-emerald-300/20 bg-[#FBFBFA] dark:bg-[#041D17] text-xs font-semibold text-[#064E3B] dark:text-emerald-200 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#D97706] cursor-pointer"
+                            >
+                              {Array.from(
+                                { length: ayahPagination.totalPages },
+                                (_, idx) => {
+                                  const from = idx * AYAHS_PER_PAGE + 1;
+                                  const to = Math.min(
+                                    activeSurah.ayahs.length,
+                                    (idx + 1) * AYAHS_PER_PAGE
+                                  );
+                                  return (
+                                    <option key={idx} value={idx}>
+                                      Verses {from}–{to}
+                                    </option>
+                                  );
+                                }
+                              )}
+                            </select>
+
+                            <button
+                              type="button"
+                              disabled={
+                                ayahPagination.safePageIndex >=
+                                ayahPagination.totalPages - 1
+                              }
+                              onClick={() => {
+                                setAyahPage((p) =>
+                                  Math.min(ayahPagination.totalPages - 1, p + 1)
+                                );
+                                versesSectionRef.current?.scrollIntoView({
+                                  behavior: 'smooth',
+                                  block: 'start',
+                                });
+                              }}
+                              className="min-h-[34px] px-2.5 rounded-lg border border-[#064E3B]/15 dark:border-emerald-300/20 text-xs font-semibold text-[#022C22] dark:text-[#E6FFF4] hover:bg-[#064E3B]/6 disabled:opacity-40"
+                            >
+                              Next →
+                            </button>
+                          </>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => setShowAllAyahs((prev) => !prev)}
+                          className="min-h-[34px] px-2.5 rounded-lg border border-[#064E3B]/15 dark:border-emerald-300/20 text-xs font-semibold text-[#0F766E] dark:text-emerald-300 hover:bg-[#064E3B]/6"
+                        >
+                          {showAllAyahs ? 'Page by 25' : 'Show All'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {ayahPagination.visibleAyahs.map((ayah) => {
                     const isAyahActive =
                       openerPhase === null && ayah.number === activeAyah.number;
                     const isBookmarked = bookmarks.some(
@@ -3736,6 +3855,84 @@ export default function App() {
                       />
                     );
                   })}
+
+                  {ayahPagination.isPaginated && !showAllAyahs && (
+                    <div className="rounded-2xl border border-[#064E3B]/12 dark:border-emerald-300/15 bg-white/90 dark:bg-[#0A2921]/90 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        disabled={ayahPagination.safePageIndex === 0}
+                        onClick={() => {
+                          setAyahPage((p) => Math.max(0, p - 1));
+                          versesSectionRef.current?.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'start',
+                          });
+                        }}
+                        className="min-h-[38px] px-3 rounded-xl border border-[#064E3B]/15 dark:border-emerald-300/20 text-xs font-semibold text-[#022C22] dark:text-[#E6FFF4] hover:bg-[#064E3B]/6 disabled:opacity-40"
+                      >
+                        ← Previous 25
+                      </button>
+                      <span className="text-xs font-semibold text-[#404944] dark:text-emerald-200/80 tabular-nums">
+                        Page {ayahPagination.safePageIndex + 1} / {ayahPagination.totalPages}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={
+                          ayahPagination.safePageIndex >=
+                          ayahPagination.totalPages - 1
+                        }
+                        onClick={() => {
+                          setAyahPage((p) =>
+                            Math.min(ayahPagination.totalPages - 1, p + 1)
+                          );
+                          versesSectionRef.current?.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'start',
+                          });
+                        }}
+                        className="min-h-[38px] px-3 rounded-xl bg-[#064E3B]/10 hover:bg-[#064E3B]/18 dark:bg-emerald-400/15 dark:hover:bg-emerald-400/25 text-xs font-bold text-[#064E3B] dark:text-emerald-200 disabled:opacity-40"
+                      >
+                        Next 25 →
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* End-of-Surah Navigation Footer */}
+                <div className="rounded-2xl border border-[#064E3B]/12 dark:border-emerald-300/15 bg-white/90 dark:bg-[#0A2921]/90 p-3.5 flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={handlePrevChapter}
+                    className="min-h-[40px] px-3.5 rounded-xl border border-[#064E3B]/15 dark:border-emerald-300/20 text-xs font-semibold text-[#022C22] dark:text-[#E6FFF4] hover:bg-[#064E3B]/6"
+                  >
+                    ← Previous Surah
+                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+                      className="min-h-[40px] px-3.5 rounded-xl border border-[#064E3B]/15 dark:border-emerald-300/20 text-xs font-semibold text-[#0F766E] dark:text-emerald-200 hover:bg-[#064E3B]/6"
+                    >
+                      ↑ Search / Top
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveScreen('surahs');
+                        mainScrollRef.current?.scrollTo({ top: 0 });
+                      }}
+                      className="min-h-[40px] px-3.5 rounded-xl border border-[#064E3B]/15 dark:border-emerald-300/20 text-xs font-semibold text-[#064E3B] dark:text-emerald-200 hover:bg-[#064E3B]/6"
+                    >
+                      All 114 Surahs
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleNextChapter}
+                    className="min-h-[40px] px-4 rounded-xl bg-[#064E3B] hover:bg-[#003527] dark:bg-emerald-500 dark:text-[#022C22] text-white text-xs font-bold"
+                  >
+                    Next Surah →
+                  </button>
                 </div>
               </div>
 
@@ -3782,6 +3979,10 @@ export default function App() {
             weakWords={weakWords}
             recitationHistory={recitationHistory}
             onOpenSurah={handleOpenSurahFromDirectory}
+            onBackToReader={() => {
+              setActiveScreen('reader');
+              mainScrollRef.current?.scrollTo({ top: 0 });
+            }}
             onNavigateHub={(screen) => {
               setActiveScreen(screen);
               mainScrollRef.current?.scrollTo({ top: 0 });
