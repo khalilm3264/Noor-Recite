@@ -613,6 +613,11 @@ async function startServer() {
     }
   });
 
+  // Keep failed API requests distinct from the reader's SPA fallback.
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
   const distDir = path.resolve(__dirname, 'dist');
   const hasDistBuild = fs.existsSync(path.join(distDir, 'index.html'));
   const isProduction =
