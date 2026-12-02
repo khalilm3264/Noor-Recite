@@ -72,6 +72,12 @@ The Node server retains optional API routes for private integration tests, but t
 
 Bun is also supported through `bun install --frozen-lockfile`. Both npm and Bun lockfiles are tracked.
 
+### Google Drive backups
+
+The optional Google sign-in requests per-file Drive access. Noor Recite lists the files it can access in the **Noor Recite Study** folder for backups, journal exports, and study-file uploads. Keep backups in that folder so they appear in the restore list. To import a backup from elsewhere, download it from Drive and upload it through Noor Recite's Files tab.
+
+For your own deployment, enable Google sign-in in Firebase, authorize your site origin, enable the Google Drive API, and configure the OAuth consent screen for `drive.file`.
+
 ## What needs a connection?
 
 The public reader does not use a Gemini key. The initial view uses bundled text and loads study screens, additional chapters, published translations and recorded recitation as needed. Use **Save this surah’s audio offline** to store the current reciter’s audio and the reader shell on this device. Browser storage can be cleared or evicted; other chapters and study screens are not guaranteed offline. Google Drive backup is an explicit opt-in.
