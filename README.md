@@ -25,7 +25,7 @@ A responsive reading space with recorded recitations, word-level study, memoriza
 | **Surahs** | Browse the chapter directory and open a surah in the reader. Additional chapters depend on external Quran data services. |
 | **Hifz Quiz** | Practice word completion, blind recall, next-ayah recall, and voice drills; revisit weak words through spaced review. |
 | **Tajweed studio** | Study rule examples, compare recordings, and practice with microphone-based feedback. |
-| **Prayer and study** | Browse Salah material, duas, kalimas, and selected hadiths. |
+| **Prayer and study** | Find [duas by occasion](docs/dua-library.md), search Arabic and translations, save favorites, and listen to available recordings. Browse Salah material, the six kalimas, and selected hadiths. |
 | **Personal reading** | Save bookmarks and collections, set daily goals, and track reading progress in this browser. |
 | **Appearance** | Switch between light parchment and night cypress themes, with layouts for phones and desktops. |
 

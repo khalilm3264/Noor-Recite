@@ -10,20 +10,24 @@ import {
   Repeat1,
   RotateCcw,
   ScrollText,
+  SlidersHorizontal,
   Search,
   SkipBack,
   SkipForward,
   Volume2,
 } from 'lucide-react';
 import {
-  DuaCategory,
   DuaOrKalimaItem,
   QariVoiceProfile,
   ReaderSettings,
   Reciter,
   TranslationLanguage,
 } from '../types/quran';
-import { DUAS_AND_KALIMAS } from '../data/duasAndKalimas';
+import { CORE_DUAS, MORE_TOPICS, SHORTCUTS, type LibraryDua } from '../data/duaLibrary';
+import { buildSupplement } from '../data/duaSupplement';
+import { duaMeaning, indexDuas, searchDuas } from '../utils/duaSearch';
+import { copyTextToClipboard } from '../utils/clipboard';
+import { resolveEffectiveDuaItem } from '../utils/duaPlaybackQueue';
 import { getEveryAyahUrl } from '../data/quranData';
 import { alignPausedNarrationQueue } from '../utils/narrationQueue';
 import { ensureAudioCached, getCachedAudioSrc } from '../utils/audioCache';
@@ -50,9 +54,7 @@ import {
 import { HighlightedArabicText } from './HighlightedArabicText';
 import { HighlightedSyncText } from './HighlightedSyncText';
 import { RubElHizbBadge } from './RubElHizbIcon';
-import { LanguagePillSelector } from './LanguagePillSelector';
 import { VoiceProfilePillSelector } from './VoiceProfilePillSelector';
-import { useBatchTranslations } from '../utils/localizedText';
 import { getTranslationTextClass, isRtlTranslationLang } from '../utils/translationConfig';
 import { WorshipSection, WorshipSubNav } from './WorshipSubNav';
 
@@ -67,48 +69,37 @@ interface DuasKalimasViewProps {
   onSelectWorshipView?: (section: WorshipSection) => void;
 }
 
-type DuaTab = 'all' | 'favorites' | DuaCategory;
+const PAGE_SIZE = 10;
+const coreIndex = indexDuas(CORE_DUAS);
+let extendedIndex: typeof coreIndex | null = null;
+let loading: Promise<typeof coreIndex> | undefined;
+
+function loadAdditionalDuas() {
+  // A failed dynamic import can stay cached until reload. Fetch the versioned data
+  // separately so a lost connection can be retried while keeping the current filters.
+  return loading ??= fetch(new URL('../data/masnun.json', import.meta.url))
+    .then((response) => {
+      if (!response.ok) throw new Error('Could not load additional duas');
+      return response.json();
+    })
+    .then((rows) => {
+      extendedIndex = [...coreIndex, ...indexDuas(buildSupplement(rows))];
+      return extendedIndex;
+    })
+    .catch((error) => {
+      loading = undefined;
+      throw error;
+    });
+}
+
+const quickTopics = ['All', 'Favorites', ...SHORTCUTS];
+const buttonStyle = 'min-h-10 rounded-full px-3 text-xs font-semibold border transition-colors focus-visible:outline-2 focus-visible:outline-amber-600';
+const neutralStyle = 'border-emerald-900/15 bg-white text-emerald-900 hover:bg-emerald-50 dark:text-emerald-100 dark:bg-[#0A2921] dark:border-emerald-300/20 dark:hover:bg-emerald-900';
+const chosenStyle = 'border-transparent bg-[#064E3B] text-white dark:bg-emerald-400 dark:text-emerald-950';
 
 type Narration = { item: DuaOrKalimaItem; variantId: string };
 
 const FAVORITES_KEY = 'noor_dua_favorites_v1';
-const CATEGORY_TABS: { id: DuaTab; label: string }[] = [
-  { id: 'all', label: 'All Essentials' },
-  { id: 'favorites', label: 'Favorites' },
-  { id: 'kalimas', label: '6 Kalimas' },
-  { id: 'daily', label: 'Daily Duas' },
-  { id: 'quranic', label: "Qur'anic Duas" },
-  { id: 'adhkar', label: 'Adhkar & Salawat' },
-  { id: 'rare', label: 'Nature & Obscure' },
-];
-
-function resolveEffectiveDuaItem(
-  item: DuaOrKalimaItem,
-  variantId?: string
-): DuaOrKalimaItem {
-  if (!variantId || variantId === 'primary' || !item.alternates?.length) {
-    return item;
-  }
-  const alt = item.alternates.find((v) => v.id === variantId);
-  if (!alt) return item;
-  return {
-    ...item,
-    badge: alt.badge ?? item.badge,
-    arabic: alt.arabic,
-    transliteration: alt.transliteration,
-    translationEn: alt.translationEn,
-    translationHi: alt.translationHi,
-    translationUr: alt.translationUr,
-    reference: alt.reference,
-    note: alt.note ?? item.note,
-    audioUrl: alt.audioUrl,
-    fallbackAudioUrl: alt.fallbackAudioUrl,
-    quranRef: alt.quranRef,
-    quranRange: alt.quranRange,
-    wordTimings: alt.wordTimings,
-  };
-}
-
 function formatDuration(sec: number): string {
   const safe = Math.max(0, Math.floor(sec));
   const m = Math.floor(safe / 60);
@@ -134,7 +125,20 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
   onPauseReaderAudio,
   onSelectWorshipView,
 }) => {
-  const [activeCategory, setActiveCategory] = useState<DuaTab>('all');
+  const [activeCategory, setActiveCategory] = useState('All');
+  const [page, setPage] = useState(0);
+  const [index, setIndex] = useState(() => extendedIndex ?? coreIndex);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const resultsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let canceled = false;
+    loadAdditionalDuas().then((complete) => {
+      if (!canceled) setIndex(complete);
+    }).catch(() => { if (!canceled) setLoadFailed(true); });
+    return () => { canceled = true; };
+  }, [attempt]);
+  const library = useMemo(() => new Map(index.map(({ item }) => [item.id, item])), [index]);
   const [includeVariations, setIncludeVariations] = useState(false);
   const [favorites, setFavorites] = useState<string[]>(() => {
     try {
@@ -201,31 +205,6 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
   loopFlagRef.current = loopActiveItem;
 
   const activeLang: TranslationLanguage = settings.translationLanguage ?? 'en';
-  const translationEntries = useMemo(() => {
-    const entries: { key: string; text: string; arabic: string }[] = [];
-    for (const item of DUAS_AND_KALIMAS) {
-      entries.push({
-        key: `dua-tr-${item.id}`,
-        text: item.translationEn,
-        arabic: item.arabic,
-      });
-      if (item.alternates) {
-        for (const alt of item.alternates) {
-          entries.push({
-            key: `dua-tr-${item.id}-${alt.id}`,
-            text: alt.translationEn,
-            arabic: alt.arabic,
-          });
-        }
-      }
-    }
-    return entries;
-  }, []);
-  const { resolve: resolveDynamicText, isTranslating } = useBatchTranslations(
-    activeLang,
-    translationEntries
-  );
-
   const fontClass =
     settings.arabicFont === 'scheherazade'
       ? 'font-quran-scheherazade'
@@ -260,87 +239,30 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
     [reciter.everyAyahFolder]
   );
 
-  const getActiveVariantId = useCallback(
-    (item: DuaOrKalimaItem): string => {
-      const explicit = selectedVariants[item.id];
-      if (explicit) return explicit;
-      const q = query.trim().toLowerCase();
-      if (q && item.alternates?.length) {
-        const primaryMatch =
-          item.title.toLowerCase().includes(q) ||
-          item.subtitle.toLowerCase().includes(q) ||
-          item.badge.toLowerCase().includes(q) ||
-          item.arabic.includes(q) ||
-          item.transliteration.toLowerCase().includes(q) ||
-          item.translationEn.toLowerCase().includes(q) ||
-          item.translationHi.toLowerCase().includes(q) ||
-          item.translationUr.toLowerCase().includes(q) ||
-          resolveDynamicText(item.translationEn).toLowerCase().includes(q) ||
-          item.reference.toLowerCase().includes(q);
-        if (!primaryMatch) {
-          const matchedAlt = item.alternates.find(
-            (alt) =>
-              alt.label.toLowerCase().includes(q) ||
-              (alt.badge && alt.badge.toLowerCase().includes(q)) ||
-              alt.arabic.includes(q) ||
-              alt.transliteration.toLowerCase().includes(q) ||
-              alt.translationEn.toLowerCase().includes(q) ||
-              alt.translationHi.toLowerCase().includes(q) ||
-              alt.translationUr.toLowerCase().includes(q) ||
-              resolveDynamicText(alt.translationEn).toLowerCase().includes(q) ||
-              alt.reference.toLowerCase().includes(q) ||
-              (alt.note && alt.note.toLowerCase().includes(q))
-          );
-          if (matchedAlt) return matchedAlt.id;
-        }
-      }
-      return 'primary';
-    },
-    [query, resolveDynamicText, selectedVariants]
+  const matches = useMemo(
+    () => searchDuas(index, activeCategory, query, favorites),
+    [index, activeCategory, query, favorites]
   );
-
-  const filteredItems = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return DUAS_AND_KALIMAS.filter((item) => {
-      if (activeCategory === 'favorites') {
-        if (!favorites.includes(item.id)) return false;
-      } else if (activeCategory !== 'all' && item.category !== activeCategory) {
-        return false;
-      }
-      if (!q) return true;
-      const primaryMatch =
-        item.title.toLowerCase().includes(q) ||
-        item.subtitle.toLowerCase().includes(q) ||
-        item.badge.toLowerCase().includes(q) ||
-        item.arabic.includes(q) ||
-        item.transliteration.toLowerCase().includes(q) ||
-        item.translationEn.toLowerCase().includes(q) ||
-        item.translationHi.toLowerCase().includes(q) ||
-        item.translationUr.toLowerCase().includes(q) ||
-        resolveDynamicText(item.translationEn).toLowerCase().includes(q) ||
-        item.reference.toLowerCase().includes(q) ||
-        item.note.toLowerCase().includes(q);
-      if (primaryMatch) return true;
-      return Boolean(
-        item.alternates?.some(
-          (alt) =>
-            alt.label.toLowerCase().includes(q) ||
-            (alt.badge && alt.badge.toLowerCase().includes(q)) ||
-            alt.arabic.includes(q) ||
-            alt.transliteration.toLowerCase().includes(q) ||
-            alt.translationEn.toLowerCase().includes(q) ||
-            alt.translationHi.toLowerCase().includes(q) ||
-            alt.translationUr.toLowerCase().includes(q) ||
-            resolveDynamicText(alt.translationEn).toLowerCase().includes(q) ||
-            alt.reference.toLowerCase().includes(q) ||
-            (alt.note && alt.note.toLowerCase().includes(q))
-        )
-      );
+  const getActiveVariantId = useCallback(
+    (item: DuaOrKalimaItem) => selectedVariants[item.id] ?? matches.variants.get(item.id) ?? 'primary',
+    [selectedVariants, matches]
+  );
+  // Audio navigation skips texts without a matched recording, across page boundaries.
+  const filteredItems = useMemo(() => matches.items.filter((item) => !item.readingOnly), [matches]);
+  const narrationCount = useMemo(() => filteredItems.reduce(
+    (total, item) => total + 1 + (item.alternates?.length ?? 0), 0
+  ), [filteredItems]);
+  const lastPage = Math.max(0, Math.ceil(matches.items.length / PAGE_SIZE) - 1);
+  const currentPage = Math.min(page, lastPage);
+  const start = currentPage * PAGE_SIZE;
+  const visible = matches.items.slice(start, start + PAGE_SIZE);
+  const changePage = (next: number) => {
+    setPage(next);
+    requestAnimationFrame(() => {
+      resultsRef.current?.focus({ preventScroll: true });
+      resultsRef.current?.scrollIntoView({ block: 'start' });
     });
-  }, [activeCategory, favorites, query, resolveDynamicText]);
-
-  const narrationCount = filteredItems.reduce((total, item) => total + 1 + (item.alternates?.length ?? 0), 0);
-
+  };
   filteredRef.current = filteredItems;
   const getActiveVariantIdRef = useRef(getActiveVariantId);
   getActiveVariantIdRef.current = getActiveVariantId;
@@ -353,6 +275,33 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
       window.speechSynthesis.cancel();
     }
   }, []);
+
+  const updateFilters = (topic: string, search: string) => {
+    if (activeId || narrationQueueRef.current) {
+      stopSpeech();
+      audioRef.current?.pause();
+      audioRef.current?.removeAttribute('src');
+      audioRef.current?.load();
+      setActiveId(null);
+      activeItemRef.current = null;
+      narrationQueueRef.current = null;
+      queueFlagRef.current = false;
+      setIsPlaying(false);
+      setIsQueuePlaying(false);
+      setIsBuffering(false);
+      setAudioErrorId(null);
+    }
+    setPage(0);
+    setSelectedVariants({});
+    setActiveCategory(topic);
+    setQuery(search);
+  };
+
+  useEffect(() => {
+    if (!activeId || !isPlaying || !autoScrollEnabled) return;
+    const position = matches.items.findIndex((item) => item.id === activeId);
+    if (position >= 0) setPage(Math.floor(position / PAGE_SIZE));
+  }, [activeId, isPlaying, autoScrollEnabled, matches]);
 
   // Smooth auto-scroll active item into clear safe view during playback
   useEffect(() => {
@@ -909,10 +858,10 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
 
   const activeDuaItem = useMemo(() => {
     if (!activeId) return null;
-    const base = DUAS_AND_KALIMAS.find((d) => d.id === activeId);
+    const base = library.get(activeId);
     if (!base) return null;
     return resolveEffectiveDuaItem(base, getActiveVariantId(base));
-  }, [activeId, getActiveVariantId]);
+  }, [activeId, getActiveVariantId, library]);
 
   const arabicVerseRanges = useMemo(
     () => (activeDuaItem ? getArabicVerseWeightRanges(activeDuaItem.arabic) : []),
@@ -1182,25 +1131,13 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
     }
   };
 
-  const handleCopy = async (item: DuaOrKalimaItem) => {
-    const tr =
-      activeLang === 'hi'
-        ? item.translationHi
-        : activeLang === 'ur'
-        ? item.translationUr
-        : activeLang === 'en'
-        ? item.translationEn
-        : resolveDynamicText(item.translationEn);
-    const text = `${item.title} (${item.reference})\n${item.arabic}\n${item.transliteration}\n${tr}`;
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedId(item.id);
-      window.setTimeout(() => {
-        setCopiedId((prev) => (prev === item.id ? null : prev));
-      }, 1800);
-    } catch {
-      // Clipboard may be unavailable in restricted contexts
-    }
+  const handleCopy = async (item: LibraryDua) => {
+    const tr = duaMeaning(item, activeLang).text;
+    const text = `${item.title} (${item.reference})\n${item.excerpt ?? item.arabic}\n${item.transliteration}\n${tr}`;
+    const copied = await copyTextToClipboard(text);
+    const state = copied ? item.id : `failed-${item.id}`;
+    setCopiedId(state);
+    window.setTimeout(() => setCopiedId((prev) => prev === state ? null : prev), 2000);
   };
 
   const incrementCount = (id: string) => {
@@ -1212,7 +1149,7 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-28 space-y-6">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-8 pb-28 space-y-3 sm:space-y-6">
       <audio
         ref={audioRef}
         crossOrigin="anonymous"
@@ -1269,13 +1206,13 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
       )}
 
       {/* Header + Inline Language & Voice Switchers */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-2 sm:gap-4">
         <div className="space-y-1.5">
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#022C22] dark:text-[#E6FFF4]">
             Duas &amp; Six Kalimas
           </h1>
-          <p className="text-sm text-[#404944] dark:text-emerald-200/80 max-w-2xl">
-            Essential daily duas, the Six Kalimas, Qur&apos;anic prayers, and Prophetic adhkar with Arabic audio, word highlighting, transliteration, and translations in 13 languages.
+          <p className="hidden sm:block text-sm text-[#404944] dark:text-emerald-200/80 max-w-2xl">
+            Browse by occasion or search the Arabic, transliteration, meaning or reference.
           </p>
         </div>
 
@@ -1287,72 +1224,102 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
               align="left"
             />
           )}
-          <LanguagePillSelector
-            activeLang={activeLang}
-            onSelectLanguage={onSelectLanguage}
-            isTranslating={isTranslating}
-          />
+          <select
+            aria-label="Dua translation language"
+            value={activeLang === 'ur' || activeLang === 'hi' ? activeLang : 'en'}
+            onChange={(e) => onSelectLanguage(e.target.value as TranslationLanguage)}
+            className={`min-h-10 rounded-xl border px-3 text-sm font-semibold ${neutralStyle}`}
+          >
+            <option value="en">English</option>
+            <option value="ur" lang="ur">اردو</option>
+            <option value="hi" lang="hi">हिन्दी</option>
+          </select>
         </div>
       </div>
 
-      {/* Category Filters + Recite All + Search */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 lg:pb-0">
-          {CATEGORY_TABS.map((tab) => {
-            const active = activeCategory === tab.id;
-            const count =
-              tab.id === 'all'
-                ? DUAS_AND_KALIMAS.length
-                : tab.id === 'favorites'
-                  ? DUAS_AND_KALIMAS.filter((item) => favorites.includes(item.id)).length
-                  : DUAS_AND_KALIMAS.filter((d) => d.category === tab.id).length;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveCategory(tab.id)}
-                className={`min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D97706] ${
-                  active
-                    ? 'bg-[#064E3B] text-[#FEF3C7] dark:bg-emerald-500 dark:text-[#022C22]'
-                    : 'bg-white dark:bg-[#0A2921] border border-[#064E3B]/12 dark:border-emerald-300/15 text-[#404944] hover:text-[#022C22] dark:text-emerald-200/85 dark:hover:text-white'
-                }`}
-              >
-                {tab.label} ({count})
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
-          {onToggleAutoplayQueue && (
-            <button
-              type="button"
-              onClick={onToggleAutoplayQueue}
-              aria-pressed={settings.autoplayQueue !== false}
-              title="Automatically advance to the next Dua or Kalima when playback finishes"
-              className={`min-h-[38px] px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D97706] ${
-                settings.autoplayQueue !== false
-                  ? 'border-[#064E3B]/25 bg-[#064E3B]/8 text-[#064E3B] dark:border-emerald-400/35 dark:bg-emerald-400/15 dark:text-emerald-200'
-                  : 'border-[#064E3B]/15 bg-white text-[#404944] dark:border-emerald-300/15 dark:bg-[#0A2921] dark:text-emerald-200/70'
-              }`}
-            >
-              Autoplay: {settings.autoplayQueue !== false ? 'On' : 'Off'}
-            </button>
-          )}
-          <label className="min-h-[38px] inline-flex items-center gap-2 px-3 text-xs font-semibold text-[#064E3B] dark:text-emerald-200">
+      <section aria-label="Find a dua" className="space-y-2.5">
+        <div className="flex flex-wrap gap-2">
+          <div className="relative flex-1 min-w-[195px]">
+            <Search className="w-4 h-4 text-emerald-700 dark:text-emerald-300 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
-              type="checkbox"
-              checked={includeVariations}
-              onChange={(event) => setIncludeVariations(event.target.checked)}
-              className="accent-[#064E3B] dark:accent-emerald-400"
+              type="search" value={query} dir="auto"
+              onChange={(e) => updateFilters(activeCategory, e.target.value)}
+              placeholder="Try nikah, after salah, or بارك الله"
+              aria-label="Search duas and kalimas"
+              className="w-full min-h-11 pl-10 pr-3 rounded-xl border border-emerald-900/20 dark:border-emerald-300/20 bg-white dark:bg-[#0A2921] text-base sm:text-sm text-emerald-950 dark:text-emerald-50 placeholder:text-slate-500 dark:placeholder:text-emerald-100/60 focus:outline-none focus:ring-2 focus:ring-[#D97706]"
             />
-            Include all narrations
-          </label>
-          {filteredItems.length > 0 && (
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Popular topics">
+          {quickTopics.map((topic) => (
+            <button key={topic} type="button" aria-pressed={activeCategory === topic}
+              onClick={() => updateFilters(topic, query)}
+              className={`${buttonStyle} ${activeCategory === topic ? chosenStyle : neutralStyle}`}>
+              {topic === 'Favorites' && <Heart className="inline w-3.5 h-3.5 mr-1" />}
+              {topic}
+            </button>
+          ))}
+          <select
+            value={MORE_TOPICS.includes(activeCategory) ? activeCategory : ''}
+            onChange={(e) => updateFilters(e.target.value || 'All', query)}
+            aria-label="More topics"
+            style={{ width: MORE_TOPICS.includes(activeCategory) ? 'auto' : '116px' }}
+            className={`min-h-10 max-w-full w-auto min-w-0 rounded-full px-2.5 text-xs font-semibold border ${neutralStyle}`}
+          >
+            <option value="">More topics</option>
+            {MORE_TOPICS.map((topic) => <option key={topic}>{topic}</option>)}
+          </select>
+        </div>
+        {index === coreIndex && (loadFailed ? (
+          <p role="alert" className="text-sm">Additional texts could not load.{' '}
+            <button type="button" className="underline" onClick={() => { setLoadFailed(false); setAttempt((n) => n + 1); }}>
+              Try again
+            </button>
+          </p>
+        ) : <p className="text-sm" role="status">Loading additional texts…</p>)}
+        <div className="flex flex-wrap gap-2 items-center justify-between pt-2 border-t border-emerald-900/10 dark:border-emerald-200/15">
+          <div className="flex gap-2 items-center text-xs text-emerald-900 dark:text-emerald-200">
+            <span role="status" aria-live="polite" className={lastPage ? 'sr-only' : ''}>
+              {matches.items.length ? `${start + 1}–${start + visible.length} of ${matches.items.length}` : '0 results'}
+            </span>
+            {lastPage > 0 && (
+              <select aria-label="Jump to results" className="min-h-10 max-w-[118px] bg-transparent font-medium"
+                value={currentPage} onChange={(e) => changePage(Number(e.target.value))}>
+                {Array.from({ length: lastPage + 1 }, (_, n) => (
+                  <option className="bg-white text-emerald-950" key={n} value={n}>
+                    {n * PAGE_SIZE + 1}–{Math.min((n + 1) * PAGE_SIZE, matches.items.length)} of {matches.items.length}
+                  </option>
+                ))}
+              </select>
+            )}
+            {(query || activeCategory !== 'All') && <button type="button" className="min-h-10 underline underline-offset-4" onClick={() => updateFilters('All', '')}>Clear<span className="hidden sm:inline"> filters</span></button>}
+          </div>
+          {filteredItems.length > 0 && <div className="relative ml-auto flex flex-wrap items-center gap-1">
+            <details>
+              <summary className={`flex min-h-10 min-w-10 cursor-pointer list-none items-center justify-center gap-2 rounded-full border text-xs font-semibold sm:px-3 ${neutralStyle}`}
+                aria-label="Playback settings" title="Playback settings">
+                <SlidersHorizontal className="h-4 w-4" />
+                <span className="hidden sm:inline">Playback</span>
+              </summary>
+              <div className="absolute z-30 top-full mt-1 right-0 w-56 rounded-xl p-3 shadow-lg bg-white dark:bg-[#0A2921] border border-emerald-800/20 dark:border-emerald-200/20 text-xs text-emerald-950 dark:text-emerald-100">
+                {onToggleAutoplayQueue && (
+                  <label className="flex min-h-10 items-center gap-2">
+                    <input type="checkbox" checked={settings.autoplayQueue !== false}
+                      onChange={onToggleAutoplayQueue} className="accent-emerald-800" />
+                    Autoplay next recording
+                  </label>
+                )}
+                <label className="flex min-h-10 items-center gap-2">
+                  <input type="checkbox" checked={includeVariations}
+                    onChange={(event) => setIncludeVariations(event.target.checked)} className="accent-emerald-800" />
+                  Include all narrations
+                </label>
+              </div>
+            </details>
             <button
               type="button"
               onClick={handleTogglePlayAll}
-              className={`min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D97706] ${
+              className={`min-h-10 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D97706] ${
                 isQueuePlaying && isPlaying
                   ? 'bg-[#D97706] text-white dark:bg-amber-400 dark:text-[#022C22]'
                   : 'bg-[#064E3B] text-[#FEF3C7] hover:bg-[#003527] dark:bg-emerald-500 dark:text-[#022C22]'
@@ -1361,32 +1328,20 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
               {isQueuePlaying && isPlaying ? (
                 <>
                   <Pause className="w-3.5 h-3.5 fill-current" />
-                  <span>Pause Reading Mode</span>
+                  <span>Pause audio</span>
                 </>
               ) : (
                 <>
                   <ScrollText className="w-3.5 h-3.5" />
                   <span>{narrationQueueRef.current && isQueuePlaying
-                    ? 'Resume Reading Mode'
-                    : `Reading Mode (${includeVariations ? narrationCount : filteredItems.length})`}</span>
+                    ? 'Resume audio'
+                    : `Play audio (${includeVariations ? narrationCount : filteredItems.length})`}</span>
                 </>
               )}
             </button>
-          )}
-
-          <div className="relative flex-1 sm:w-56 sm:flex-none min-w-[180px]">
-            <Search className="w-4 h-4 text-[#404944] dark:text-emerald-300/70 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search duas or kalimas..."
-              aria-label="Search duas and kalimas"
-              className="w-full min-h-[38px] pl-9 pr-3 rounded-xl border border-[#064E3B]/15 dark:border-emerald-300/20 bg-white dark:bg-[#0A2921] text-xs font-medium text-[#022C22] dark:text-[#E6FFF4] placeholder:text-[#707974] focus:outline-none focus:ring-2 focus:ring-[#D97706]"
-            />
-          </div>
+          </div>}
         </div>
-      </div>
+      </section>
 
       {/* Active Reading Mode Control Strip */}
       {(isQueuePlaying || (isPlaying && activeDuaItem)) && activeDuaItem && (
@@ -1452,20 +1407,21 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
       )}
 
       {/* Cards Grid */}
-      {filteredItems.length === 0 ? (
+      <div ref={resultsRef} tabIndex={-1} className="scroll-mt-28 outline-none" aria-label="Dua results">
+      {matches.items.length === 0 ? (
         <div className="rounded-2xl border border-[#064E3B]/10 dark:border-emerald-300/15 bg-white dark:bg-[#0A2921] p-10 text-center space-y-2 ayah-card-resting">
           <p className="text-base font-bold text-[#022C22] dark:text-[#E6FFF4]">
-            {activeCategory === 'favorites' && !query ? 'No favorites yet' : 'No Matching Duas or Kalimas'}
+            {activeCategory === 'Favorites' && !query ? 'No favorites yet' : 'No Matching Duas or Kalimas'}
           </p>
           <p className="text-xs text-[#404944] dark:text-emerald-200/75">
-            {activeCategory === 'favorites' && !query
+            {activeCategory === 'Favorites' && !query
               ? 'Tap the heart on a dua or kalima to save it here.'
-              : 'Try clearing your search or selecting another category tab.'}
+              : 'Try a different spelling or clear the filters.'}
           </p>
         </div>
       ) : (
         <div className="space-y-4">
-          {filteredItems.map((baseItem, idx) => {
+          {visible.map((baseItem, idx) => {
             const activeVariantId = getActiveVariantId(baseItem);
             const isFavorite = favorites.includes(baseItem.id);
             const item = resolveEffectiveDuaItem(baseItem, activeVariantId);
@@ -1484,19 +1440,13 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
               isSelectedItem && displayDuration > 0
                 ? Math.min(1, Math.max(0, displayTime / displayDuration))
                 : 0;
-            const localizedTranslation =
-              activeLang === 'hi'
-                ? item.translationHi
-                : activeLang === 'ur'
-                ? item.translationUr
-                : activeLang === 'en'
-                ? item.translationEn
-                : resolveDynamicText(item.translationEn);
+            const meaning = duaMeaning(item, activeLang);
+            const localizedTranslation = meaning.text;
 
             return (
               <article
                 id={`dua-card-${baseItem.id}`}
-                key={baseItem.id}
+                key={baseItem.id} lang="en"
                 className={`rounded-2xl border p-5 sm:p-7 transition-all duration-200 space-y-4 ${
                   isPlayingThis
                     ? 'ayah-card-active border-[1.5px] border-[#D97706]/45 dark:border-amber-400/50 bg-gradient-to-b from-[#064E3B]/[0.025] to-[#D97706]/[0.045] dark:from-emerald-950/70 dark:to-amber-950/25'
@@ -1508,7 +1458,7 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
                   <div className="flex items-start gap-3 min-w-0">
                     <RubElHizbBadge
                       className="w-9 h-9 shrink-0 mt-0.5"
-                      label={idx + 1}
+                      label={start + idx + 1}
                       active={isPlayingThis || !activeId}
                     />
                     <div className="min-w-0">
@@ -1522,17 +1472,20 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
                         <span className="text-[#404944] dark:text-emerald-200/75">
                           {item.reference}
                         </span>
+                        {baseItem.sourceUrl && (
+                          <a className="underline underline-offset-2" href={baseItem.sourceUrl} target="_blank" rel="noopener noreferrer">Source text</a>
+                        )}
                       </div>
                       <h2 className="mt-1 text-base sm:text-lg font-bold text-[#022C22] dark:text-[#E6FFF4]">
                         {baseItem.title}
                       </h2>
-                      <p className="text-xs text-[#0F766E] dark:text-emerald-300/85">
+                      {baseItem.subtitle && <p className="text-xs text-[#0F766E] dark:text-emerald-300/85">
                         {baseItem.subtitle}
-                      </p>
+                      </p>}
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => toggleFavorite(baseItem.id)}
@@ -1542,7 +1495,9 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
                     >
                       <Heart className={`w-4 h-4 ${isFavorite ? 'fill-current' : ''}`} />
                     </button>
-                    <button
+                    {baseItem.readingOnly ? (
+                      <span className="px-2 text-xs text-emerald-800 dark:text-emerald-200">Text only</span>
+                    ) : <button
                       type="button"
                       onClick={() => handleToggleRecite(item)}
                       aria-label={
@@ -1572,7 +1527,7 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
                           <span>Recite</span>
                         </>
                       )}
-                    </button>
+                    </button>}
 
                     {item.quranRef && (
                       <button
@@ -1594,7 +1549,7 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
                       aria-label={`Copy ${item.title}`}
                       className="min-h-[36px] px-2.5 rounded-lg border border-[#064E3B]/12 dark:border-emerald-300/18 text-xs font-medium text-[#404944] hover:text-[#064E3B] hover:bg-[#064E3B]/5 dark:text-emerald-200/80 dark:hover:bg-emerald-400/10 flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D97706]"
                     >
-                      {copiedId === item.id ? (
+                      {copiedId === `failed-${item.id}` ? <span role="alert">Copy failed</span> : copiedId === item.id ? (
                         <>
                           <Check className="w-3.5 h-3.5 text-[#0F766E] dark:text-emerald-300" />
                           <span>Copied</span>
@@ -1602,7 +1557,7 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
                       ) : (
                         <>
                           <Copy className="w-3.5 h-3.5" />
-                          <span className="hidden sm:inline">Copy</span>
+                          <span>Copy</span>
                         </>
                       )}
                     </button>
@@ -1659,7 +1614,7 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
                     )}
                     {isSpeechFallback ? (
                       <div className="flex-1 text-xs font-medium text-[#0F766E] dark:text-emerald-200">
-                        Speaking Arabic recitation ({settings.playbackSpeed}x)...
+                        Device speech in Arabic ({settings.playbackSpeed}x)...
                       </div>
                     ) : isBufferingThis && isAiVoice ? (
                       <div className="flex-1 text-xs font-medium text-[#0F766E] dark:text-emerald-200">
@@ -1711,7 +1666,7 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
                 )}
 
                 {/* Arabic Script with Word-by-Word Highlighting */}
-                <HighlightedArabicText
+                {isSelectedItem ? <HighlightedArabicText
                   text={item.arabic}
                   isActive={isPlayingThis && !isBufferingThis}
                   progressRatio={isSelectedItem ? smoothProgress : 0}
@@ -1723,12 +1678,20 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
                   fontSize={Math.max(24, Math.min(36, settings.arabicFontSize))}
                   lineHeight={2.1}
                   className="pt-1"
-                />
+                /> : (
+                  <p dir="rtl" lang="ar" className={`pt-1 text-right break-words ${fontClass}`}
+                    style={{ fontSize: Math.max(24, Math.min(36, settings.arabicFontSize)), lineHeight: 2.1 }}>
+                    {baseItem.excerpt ?? item.arabic}
+                  </p>
+                )}
 
                 {/* Synchronized Transliteration & Translation */}
                 {(settings.showTransliteration || settings.showTranslation) && (
                   <div className="space-y-2.5 min-w-0 break-words">
-                    {settings.showTransliteration && (
+                    {settings.showTransliteration && !isSelectedItem && (
+                      <p dir="ltr" className="text-[14px] font-medium italic leading-relaxed text-[#0F766E] dark:text-emerald-300/90">{item.transliteration}</p>
+                    )}
+                    {settings.showTransliteration && isSelectedItem && (
                       <HighlightedSyncText
                         text={item.transliteration}
                         arabicText={item.arabic}
@@ -1742,7 +1705,12 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
                       />
                     )}
 
-                    {settings.showTranslation && (
+                    {settings.showTranslation && meaning.fallback && <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-200">English meaning</p>}
+                    {settings.showTranslation && !isSelectedItem && (
+                      <p lang={meaning.lang} dir={isRtlTranslationLang(meaning.lang) ? 'rtl' : 'ltr'}
+                        className={`text-[#022C22]/90 dark:text-[#D0FAEA]/95 ${getTranslationTextClass(meaning.lang, 'card')}`}>{localizedTranslation}</p>
+                    )}
+                    {settings.showTranslation && isSelectedItem && (
                       <HighlightedSyncText
                         text={localizedTranslation}
                         arabicText={item.arabic}
@@ -1752,10 +1720,10 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
                           isSelectedItem && isSpeechFallback ? speechCharIndex : null
                         }
                         variant="translation"
-                        lang={activeLang}
-                        dir={isRtlTranslationLang(activeLang) ? 'rtl' : 'ltr'}
+                        lang={meaning.lang}
+                        dir={isRtlTranslationLang(meaning.lang) ? 'rtl' : 'ltr'}
                         className={`text-[#022C22]/90 dark:text-[#D0FAEA]/95 break-words ${getTranslationTextClass(
-                          activeLang,
+                          meaning.lang,
                           'card'
                         )}`}
                       />
@@ -1771,11 +1739,11 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
 
                 {/* Footer: Context Note + Dhikr Tap Counter */}
                 <div className="pt-3 border-t border-[#064E3B]/8 dark:border-emerald-300/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <p className="text-xs leading-relaxed text-[#404944] dark:text-emerald-200/80">
+                  {item.note && <p className="text-xs leading-relaxed text-[#404944] dark:text-emerald-200/80">
                     {item.note}
-                  </p>
+                  </p>}
 
-                  <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-auto">
+                  <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-auto ml-auto">
                     <button
                       type="button"
                       onClick={() => incrementCount(item.id)}
@@ -1803,8 +1771,18 @@ export const DuasKalimasView: React.FC<DuasKalimasViewProps> = ({
               </article>
             );
           })}
+          {lastPage > 0 && (
+            <nav aria-label="Dua result pages" className="flex items-center justify-center gap-4 py-4 text-sm">
+              <button type="button" className={`${buttonStyle} ${neutralStyle} disabled:opacity-40`} disabled={!currentPage}
+                onClick={() => changePage(currentPage - 1)}>Previous</button>
+              <span>{currentPage + 1} / {lastPage + 1}</span>
+              <button type="button" className={`${buttonStyle} ${neutralStyle} disabled:opacity-40`} disabled={currentPage >= lastPage}
+                onClick={() => changePage(currentPage + 1)}>Next</button>
+            </nav>
+          )}
         </div>
       )}
+      </div>
     </div>
   );
 };
