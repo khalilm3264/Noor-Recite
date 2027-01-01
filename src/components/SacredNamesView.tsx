@@ -1,12 +1,14 @@
-import React, { useMemo, useState } from 'react';
-import { Copy, Search } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Copy, Search, Pause, Play, Square, Volume2 } from 'lucide-react';
 import { NAMES_COLLECTIONS, searchNames, type NamesCollection, type SacredName } from '../data/sacredNames';
+import { createNamePlayer, type NamePlayback } from '../utils/nameAudio';
 import { copyTextToClipboard } from '../utils/clipboard';
 import type { ReaderSettings } from '../types/quran';
 import { WorshipSubNav, type WorshipSection } from './WorshipSubNav';
 
 interface SacredNamesViewProps {
   settings: ReaderSettings;
+  onPauseReaderAudio: () => void;
   onSelectWorshipView: (section: WorshipSection) => void;
 }
 
@@ -30,10 +32,42 @@ function formatName(name: SacredName, collection: NamesCollection): string {
   return [name.arabic, name.transliteration, name.meaning, ref].filter(Boolean).join(' — ');
 }
 
-export const SacredNamesView: React.FC<SacredNamesViewProps> = ({ settings, onSelectWorshipView }) => {
+export const SacredNamesView: React.FC<SacredNamesViewProps> = ({ settings, onPauseReaderAudio, onSelectWorshipView }) => {
   const [collection, setCollection] = useState<NamesCollection>('allah');
   const [query, setQuery] = useState('');
   const [copyStatus, setCopyStatus] = useState('');
+  const [playing, setPlaying] = useState<NamePlayback | null>(null);
+  const [failed, setFailed] = useState<SacredName | null>(null);
+  const player = useRef<ReturnType<typeof createNamePlayer> | null>(null);
+  useEffect(() => () => player.current?.dispose(), []);
+  useEffect(() => { player.current?.setSpeed(settings.playbackSpeed); }, [settings.playbackSpeed]);
+
+  function listen(names: readonly SacredName[]) {
+    if (!names.length) return;
+    onPauseReaderAudio();
+    setFailed(null);
+    player.current ??= createNamePlayer(new Audio(), setPlaying, setFailed);
+    player.current.setSpeed(settings.playbackSpeed);
+    player.current.play(names);
+  }
+
+  function stopAudio() {
+    player.current?.stop();
+    setFailed(null);
+  }
+
+  const activeId = playing?.name.id;
+  const inSequence = (playing?.count ?? 0) > 1;
+  useEffect(() => {
+    if (!inSequence || !activeId) return;
+    const card = document.getElementById('name-' + activeId);
+    const viewport = card?.closest('main')?.getBoundingClientRect();
+    if (!card || !viewport) return;
+    const bounds = card.getBoundingClientRect();
+    if (bounds.top < viewport.top + 80 || bounds.bottom > viewport.bottom) {
+      card.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    }
+  }, [activeId, inSequence]);
   const info = NAMES_COLLECTIONS[collection];
   const results = useMemo(() => searchNames(info.names, query), [info, query]);
   const arabicFont = settings.arabicFont === 'scheherazade' ? 'font-quran-scheherazade' : 'font-quran-amiri';
@@ -51,7 +85,7 @@ export const SacredNamesView: React.FC<SacredNamesViewProps> = ({ settings, onSe
         {(['allah', 'prophet'] as const).map((value) => (
           <button key={value} type="button" aria-pressed={value === collection}
             className={button + ' ' + (value === collection ? selected : normal)}
-            onClick={() => { setCollection(value); setQuery(''); setCopyStatus(''); }}>
+            onClick={() => { stopAudio(); setCollection(value); setQuery(''); setCopyStatus(''); }}>
             {value === 'allah' ? 'Names of Allah' : 'Names of Muhammad ﷺ'}
           </button>
         ))}
@@ -73,12 +107,12 @@ export const SacredNamesView: React.FC<SacredNamesViewProps> = ({ settings, onSe
       <section aria-label="Search names" className="space-y-2">
         <div className="relative">
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-emerald-700 dark:text-emerald-300" />
-          <input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setCopyStatus(''); }}
+          <input type="search" value={query} onChange={(event) => { stopAudio(); setQuery(event.target.value); setCopyStatus(''); }}
             dir="auto" aria-label="Search the names" placeholder={collection === 'allah' ? 'Search Rahman, mercy, or الرحمن' : 'Search Ahmad, mercy, or أحمد'}
             className="w-full min-h-11 pl-10 pr-3 rounded-xl border border-emerald-900/20 dark:border-emerald-300/20 bg-white dark:bg-[#0A2921] text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#D97706]" />
         </div>
         <div className="flex flex-wrap justify-between items-center gap-2">
-          <p className="text-sm text-emerald-800 dark:text-emerald-200" role="status">{results.length} of 99 names and titles</p>
+          <p className="text-sm text-emerald-800 dark:text-emerald-200" role="status">{results.length} of 99 {collection === 'allah' ? 'names' : 'names and titles'}</p>
           <button type="button" disabled={!results.length} onClick={() => void copy()} className={button + ' ' + normal + ' disabled:opacity-40'}>
             <Copy className="w-4 h-4 inline-block mr-1" />{query.trim() ? 'Copy results' : 'Copy list'}
           </button>
@@ -87,12 +121,50 @@ export const SacredNamesView: React.FC<SacredNamesViewProps> = ({ settings, onSe
         {copyStatus && <p aria-hidden="true" className="text-xs text-emerald-800 dark:text-emerald-200">{copyStatus}</p>}
       </section>
 
+      {results.length > 0 && (
+        <div role="group" aria-label="Arabic pronunciation" className="sticky top-0 z-10 flex items-center gap-2 rounded-xl border border-emerald-900/10 bg-white p-2 shadow-sm dark:bg-[#0A2921] dark:border-emerald-300/20">
+          {failed ? (
+            <div role="alert" className="flex w-full flex-wrap items-center justify-between gap-2 text-sm">
+              Couldn’t play {failed.transliteration}.
+              <button type="button" className={button + ' ' + normal} onClick={() => listen([failed])}>Retry</button>
+            </div>
+          ) : inSequence && playing ? (
+            <>
+              <button type="button" aria-label={playing.paused ? 'Resume names' : 'Pause names'} className={button + ' ' + selected}
+                onClick={() => player.current?.togglePause()}>
+                {playing.paused ? <Play size={18} /> : <Pause size={18} />}
+              </button>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs tabular-nums">{playing.paused ? 'Paused' : 'Playing'} · {playing.position} of {playing.count}</p>
+                <p className="truncate text-sm font-semibold">{playing.name.transliteration}</p>
+              </div>
+              <button type="button" className={button + ' ' + normal} onClick={stopAudio}>
+                <Square size={14} className="inline-block mr-1" />Stop
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" className={button + ' ' + selected + ' shrink-0'} onClick={() => listen(results)}>
+                <Play size={15} className="inline-block mr-1" />{query.trim() ? 'Play results' : 'Play all'}
+              </button>
+              <span className="text-xs text-emerald-800 dark:text-emerald-200">Arabic pronunciation · Synthetic voice</span>
+            </>
+          )}
+        </div>
+      )}
       {results.length ? (
         <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" aria-label={info.title}>
           {results.map((name) => (
-            <li key={name.id} value={name.number} id={'name-' + name.id} className="list-none min-w-0 rounded-xl border border-emerald-900/10 dark:border-emerald-300/15 bg-white dark:bg-[#0A2921] px-4 py-3 flex flex-col gap-1">
+            <li key={name.id} value={name.number} id={'name-' + name.id} aria-current={activeId === name.id ? 'true' : undefined}
+              className="aria-current:ring-2 aria-current:ring-emerald-500 list-none min-w-0 rounded-xl border border-emerald-900/10 dark:border-emerald-300/15 bg-white dark:bg-[#0A2921] px-4 py-3 flex flex-col gap-1">
               <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-medium text-emerald-700 dark:text-emerald-300" aria-label={'Name ' + name.number}>{name.number}</span>
+                <span className="mr-auto font-medium text-emerald-700 dark:text-emerald-300" aria-label={'Name ' + name.number}>{name.number}</span>
+                <button type="button" aria-label={(activeId === name.id ? 'Stop ' : 'Listen to ') + name.transliteration}
+                  onClick={() => activeId === name.id ? stopAudio() : listen([name])}
+                  className={'flex min-h-10 items-center gap-1.5 rounded-xl px-3 font-semibold focus-visible:ring-2 focus-visible:ring-[#D97706] ' +
+                    (activeId === name.id ? selected : 'bg-emerald-50 text-emerald-900 hover:bg-emerald-100 dark:bg-emerald-900 dark:text-emerald-100')}>
+                  {activeId === name.id ? <><Square size={15} />Stop</> : <><Volume2 size={16} />Listen</>}
+                </button>
                 <button type="button" onClick={() => void copy(name)} title={'Copy ' + name.transliteration} aria-label={'Copy ' + name.transliteration}
                   className="rounded-lg p-2 -mr-2 text-emerald-700 dark:text-emerald-200 hover:bg-emerald-50 dark:hover:bg-emerald-900 focus-visible:ring-2 focus-visible:ring-[#D97706]">
                   <Copy className="w-4 h-4" />
