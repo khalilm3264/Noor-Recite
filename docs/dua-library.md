@@ -48,3 +48,9 @@ npm run build
 ```
 
 The [importer](../scripts/import-duas.py) checks the archive revision, uses an explicit selection of IDs, verifies matching Arabic across editions, separates commentary and applies listed corrections. Rebuilding the same selection should produce no diff. Review new rows individually and keep IDs stable for saved favorites. Verify any proposed recording against the entire Arabic text before enabling playback. Automated tests check structure, reference presence, duplicate Arabic, search and preservation of the original recording data. They cannot establish religious accuracy.
+
+### Arabic pronunciation audio
+
+Each entry has its own short MP3 in [public/audio/names](../public/audio/names), keyed by collection and number. Keep the name and clip together when changing the list. Listen plays one clip. Play all follows the current search results at the reader's playback speed. Changing the search, switching collections or leaving the view stops playback. The browser requests each clip when played and needs no speech service or installed Arabic voice.
+
+These are synthetic study aids. They use [oddadmix, tiny-voca-arabic (2026)](https://huggingface.co/oddadmix/tiny-voca-arabic), a Modern Standard Arabic speech model based on Muhammed Nazeem’s tiny-voca architecture. The clips were rendered offline from phonetic inputs and encoded as mono MP3. No model or synthesis software is shipped with the app. The text uses simplified transliteration, so linked pronunciation across words can differ from the Latin spelling. Have a qualified Arabic speaker review the pronunciation before relying on these examples for instruction.

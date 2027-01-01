@@ -4176,6 +4176,12 @@ export default function App() {
         {activeScreen === 'names' && (
           <SacredNamesView
             settings={settings}
+            onPauseReaderAudio={() => {
+              clearTransitionTimer();
+              audioRef.current?.pause();
+              clearFallbackTimer();
+              setIsPlaying(false);
+            }}
             onSelectWorshipView={(section) => {
               setLastWorshipScreen(section);
               setActiveScreen(section);
