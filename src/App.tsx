@@ -98,6 +98,7 @@ const KhatmahPlannerView = lazy(() => import('./components/KhatmahPlannerView').
 const TopicsExplorerView = lazy(() => import('./components/TopicsExplorerView').then((m) => ({ default: m.TopicsExplorerView })));
 const HifzQuizView = lazy(() => import('./components/HifzQuizView').then((m) => ({ default: m.HifzQuizView })));
 const DuasKalimasView = lazy(() => import('./components/DuasKalimasView').then((m) => ({ default: m.DuasKalimasView })));
+const SacredNamesView = lazy(() => import('./components/SacredNamesView').then((m) => ({ default: m.SacredNamesView })));
 const HadithsView = lazy(() => import('./components/HadithsView').then((m) => ({ default: m.HadithsView })));
 const SalahView = lazy(() => import('./components/SalahView').then((m) => ({ default: m.SalahView })));
 const TajweedStudioView = lazy(() => import('./components/TajweedStudioView').then((m) => ({ default: m.TajweedStudioView })));
@@ -684,7 +685,7 @@ export default function App() {
     setFavorites((prev) => toggleFavoriteItem(prev, candidate));
   }, []);
 
-  const [lastWorshipScreen, setLastWorshipScreen] = useState<'salah' | 'duas'>('salah');
+  const [lastWorshipScreen, setLastWorshipScreen] = useState<'salah' | 'duas' | 'names'>('salah');
   const [hadithFocusId, setHadithFocusId] = useState<string | null>(null);
   const [salahFocusTarget, setSalahFocusTarget] = useState<{
     tab: 'guides' | 'steps' | 'wudu';
@@ -3620,7 +3621,7 @@ export default function App() {
       <TopNav
         activeScreen={activeScreen}
         onSelectScreen={(screen) => {
-          if (screen === 'salah' || screen === 'duas') {
+          if (screen === 'salah' || screen === 'duas' || screen === 'names') {
             setLastWorshipScreen(screen);
           }
           setActiveScreen(screen);
@@ -4172,6 +4173,17 @@ export default function App() {
           />
         )}
 
+        {activeScreen === 'names' && (
+          <SacredNamesView
+            settings={settings}
+            onSelectWorshipView={(section) => {
+              setLastWorshipScreen(section);
+              setActiveScreen(section);
+              mainScrollRef.current?.scrollTo({ top: 0 });
+            }}
+          />
+        )}
+
         {activeScreen === 'hadiths' && (
           <HadithsView
             settings={settings}
@@ -4388,7 +4400,7 @@ export default function App() {
         activeScreen={activeScreen}
         worshipTarget={lastWorshipScreen}
         onSelectScreen={(screen) => {
-          if (screen === 'salah' || screen === 'duas') {
+          if (screen === 'salah' || screen === 'duas' || screen === 'names') {
             setLastWorshipScreen(screen);
           }
           setActiveScreen(screen);
