@@ -16,6 +16,14 @@ Use the heart to save a card in this browser. Copy includes the selected wording
 
 **Play audio** skips cards marked **Text only**. Playback settings let you include all narrations. The original library stays available if the additional text download fails after opening the Duas screen. Try again when connected.
 
+## Names of Allah and the Prophet ﷺ
+
+Open **99 Names** next to Salah and Duas. The two searchable collections show each name in Arabic, with transliteration, a brief English gloss, and the option to copy a name or the list. The Names screen loads separately from the Qur’an and dua views.
+
+The 99 names of Allah use the common Ar-Raḥmān to Aṣ-Ṣabūr order. The hadith in [Bukhari 2736](https://sunnah.com/bukhari:2736) establishes the significance of 99 names; lists of the names differ. See the [Tirmidhi enumeration](https://sunnah.com/tirmidhi:3507) and the [widely used list](https://islamic-relief.ie/islamic-resources/99-names-of-allah-al-asma-ul-husna/).
+
+The Prophet’s names and titles include 26 with individual Qur’an or hadith references, followed by 73 selected traditional epithets from al-Jazuli’s [Dala’il al-Khayrat](https://www.ihyaussunnah.co.uk/dalail-al-khayrat/names-of-the-prophet). This selection of 99 is an editorial arrangement rather than an authenticated enumeration. Traditional titles have their own label; Ṭā Hā and Yā Sīn are identified as Qur’anic opening letters traditionally used as names. The English glosses are educational approximations and are open to qualified review.
+
 ## Sources and scope
 
 - The existing [Hisn al-Muslim](https://www.hisnmuslim.com/) collection retains all 267 recording links. Several entries formerly grouped with unrelated prayers now have their own cards. Examples include the [newlywed blessing](https://sunnah.com/abudawud:2130) and [the groom’s prayer](https://sunnah.com/abudawud:2160).

@@ -6,6 +6,7 @@ export type AppScreen =
   | 'hifz'
   | 'salah'
   | 'duas'
+  | 'names'
   | 'hadiths'
   | 'tajweed'
   | 'bookmarks'

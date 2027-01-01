@@ -35,7 +35,7 @@ const DESKTOP_NAV_ITEMS: {
   {
     id: 'duas',
     label: 'Duas',
-    matches: ['duas'],
+    matches: ['duas', 'names'],
   },
   {
     id: 'hadiths',
@@ -76,7 +76,7 @@ const MOBILE_NAV_ITEMS: {
     id: 'salah',
     label: 'Salah·Duas',
     ariaLabel: 'Salah and Duas',
-    matches: ['salah', 'duas'],
+    matches: ['salah', 'duas', 'names'],
     icon: MoonStar,
   },
   {
@@ -194,7 +194,7 @@ export const TopNav: React.FC<TopNavProps> = ({
 interface MobileBottomNavProps {
   activeScreen: AppScreen;
   onSelectScreen: (screen: AppScreen) => void;
-  worshipTarget?: 'salah' | 'duas';
+  worshipTarget?: 'salah' | 'duas' | 'names';
 }
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
@@ -213,7 +213,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           const isActive = item.matches.includes(activeScreen);
           const targetScreen: AppScreen =
             item.id === 'salah'
-              ? activeScreen === 'salah' || activeScreen === 'duas'
+              ? activeScreen === 'salah' || activeScreen === 'duas' || activeScreen === 'names'
                 ? activeScreen
                 : worshipTarget
               : item.id;
